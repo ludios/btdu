@@ -11,9 +11,9 @@ Confidence
 
 For the represented and exclusive size, btdu displays a confidence range, e.g.:
 
-    - Represented size: ~763.0 GiB (6006 samples), ±16.9 GiB
+    - Represented size: ~763.0 GB (6006 samples), ±16.9 GB
 
-This should be interpreted as: given the data btdu collected so far, it is [confident with 95% certainty](https://en.wikipedia.org/wiki/Confidence_interval) that the object size is within 16.9 GiB of 763.0 GiB.
+This should be interpreted as: given the data btdu collected so far, it is [confident with 95% certainty](https://en.wikipedia.org/wiki/Confidence_interval) that the object size is within 16.9 GB of 763.0 GB.
 
 In the file browser, the confidence range is visually represented in the size graph using question marks.
 
@@ -58,14 +58,14 @@ In `--expert` mode, btdu shows four size metrics for tree nodes:
 - **Represented** size
   - The represented size of a node is the amount of disk space that this path is *representing*.
     - For every logical offset, btdu picks one [representative location](#representative-location) out of all locations that reference that logical offset, and assigns the sample's respective disk space usage to that location. 
-    - This location is thus chosen to *represent* this disk space. So, if a directory's represented size is 1MiB, we can say that this directory is the simplest explanation for what is using that 1MiB of space.
+    - This location is thus chosen to *represent* this disk space. So, if a directory's represented size is 1MB, we can say that this directory is the simplest explanation for what is using that 1MB of space.
   - This metric is most useful in understanding what is using up disk space on a btrfs filesystem, and is what's shown in the btdu directory listings.
   - The represented size of a directory is the sum of represented sizes of its children.
   - Adding up the represented size for all filesystem objects (btdu tree leaves) adds up to the total size of the filesystem.
 
 - **Distributed** size
   - To calculate the distributed size, btdu evenly *distributes* a sample's respective disk space usage across all locations which reference data from that logical offset.
-  - Thus, two 1MiB files which share the same 1MiB of data will each have a distributed size of 512KiB.
+  - Thus, two 1MB files which share the same 1MB of data will each have a distributed size of 500KB.
   - The distributed size of a directory is the sum of distributed sizes of its children.
   - Adding up the distributed size for all filesystem objects (btdu tree leaves) also adds up to the total size of the filesystem.
 

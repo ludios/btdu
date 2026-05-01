@@ -220,9 +220,9 @@ ref Errno getErrno(int errno)
 
 			static immutable prefixChars = " KMGTPEZY";
 			size_t power = 0;
-			while (absSize > 1000 && power + 1 < prefixChars.length)
+			while (absSize >= 1000 && power + 1 < prefixChars.length)
 			{
-				absSize /= 1024;
+				absSize /= 1000;
 				power++;
 			}
 			auto digits =
@@ -233,21 +233,21 @@ ref Errno getErrno(int errno)
 
 			auto displaySize = size < 0 ? -absSize : absSize;
 			auto prefixChar = prefixChars[power];
-			auto isSI = prefixChar != ' ';
+			auto hasPrefix = prefixChar != ' ';
 
 			static if (showSign)
 			{
 				if (aligned)
-					sink.formattedWrite!"%+6.*f %s%sB"(digits, displaySize, prefixChar, isSI ? 'i' : ' ');
+					sink.formattedWrite!"%+6.*f %s%sB"(digits, displaySize, prefixChar, hasPrefix ? "" : " ");
 				else
-					sink.formattedWrite!"%+.*f %s%sB"(digits, displaySize, isSI ? prefixChars[power .. power + 1] : "", isSI ? "i" : "");
+					sink.formattedWrite!"%+.*f %sB"(digits, displaySize, hasPrefix ? prefixChars[power .. power + 1] : "");
 			}
 			else
 			{
 				if (aligned)
-					sink.formattedWrite!"%5.*f %s%sB"(digits, displaySize, prefixChar, isSI ? 'i' : ' ');
+					sink.formattedWrite!"%5.*f %s%sB"(digits, displaySize, prefixChar, hasPrefix ? "" : " ");
 				else
-					sink.formattedWrite!"%.*f %s%sB"(digits, displaySize, isSI ? prefixChars[power .. power + 1] : "", isSI ? "i" : "");
+					sink.formattedWrite!"%.*f %sB"(digits, displaySize, hasPrefix ? prefixChars[power .. power + 1] : "");
 			}
 		}, real, bool);
 
@@ -262,9 +262,21 @@ alias humanRelSize = humanSizeImpl!true;
 unittest
 {
 	import std.conv : text;
-	assert(humanSize(8192).text == "8.000 KiB");
-	assert(humanRelSize(8192).text == "+8.000 KiB");
-	assert(humanRelSize(-8192).text == "-8.000 KiB");
+	assert(humanSize(1000).text == "1.000 KB");
+	assert(humanSize(8000).text == "8.000 KB");
+	assert(humanSize(8192).text == "8.192 KB");
+	assert(humanSize(1_000_000).text == "1.000 MB");
+	assert(humanSize(8_000_000).text == "8.000 MB");
+	assert(humanSize(8_000_000_000).text == "8.000 GB");
+	assert(humanSize(8_000_000_000_000).text == "8.000 TB");
+	assert(humanSize(8_000_000_000_100).text == "8.000 TB");
+	assert(humanSize(8_000_000_100_000).text == "8.000 TB");
+	assert(humanSize(8_000_100_000_000).text == "8.000 TB");
+	assert(humanSize(8_001_000_000_000).text == "8.001 TB");
+	assert(humanRelSize(8000).text == "+8.000 KB");
+	assert(humanRelSize(-8000).text == "-8.000 KB");
+	assert(humanRelSize(8192).text == "+8.192 KB");
+	assert(humanRelSize(-8192).text == "-8.192 KB");
 }
 
 real parseSize(string s)
@@ -276,11 +288,13 @@ real parseSize(string s)
 
 	static immutable prefixChars = " KMGTPEZY";
 	s = s.strip().toUpper();
-	if (s.endsWith("IB"))
+	real multiplier = 1000.0L;
+	if (s.endsWith("IB")) {
 		s = s[0 .. $-2];
-	else
-	if (s.endsWith("B"))
+		multiplier = 1024.0;
+	} else if (s.endsWith("B")) {
 		s = s[0 .. $-1];
+	}
 	sizediff_t magnitude = 0;
 	if (s.length && isAlpha(s[$-1]))
 	{
@@ -289,7 +303,7 @@ real parseSize(string s)
 		s = s[0 .. $-1];
 	}
 
-	return s.to!real * (1024.0 ^^ magnitude);
+	return s.to!real * (multiplier ^^ magnitude);
 }
 
 unittest
@@ -297,9 +311,11 @@ unittest
 	assert(parseSize("0") == 0);
 	assert(parseSize("1") == 1);
 	assert(parseSize("1b") == 1);
-	assert(parseSize("1k") == 1024);
-	assert(parseSize("1.5k") == 1024 + 512);
-	assert(parseSize("1.5kb") == 1024 + 512);
+	assert(parseSize("1k") == 1000);
+	assert(parseSize("1m") == 1000 * 1000);
+	assert(parseSize("1mib") == 1024 * 1024);
+	assert(parseSize("1.5k") == 1000 + 500);
+	assert(parseSize("1.5kb") == 1000 + 500);
 	assert(parseSize("1.5kib") == 1024 + 512);
 }
 

@@ -1456,7 +1456,7 @@ struct Browser
 					ratioDisplayMode = RatioDisplayMode.none;
 
 				alias minWidth = (ratioDisplayMode) =>
-					"  100.0 KiB ".length +
+					"  100.0 KB ".length +
 					only(
 						""                    .length,
 						"[##########] "       .length,

@@ -123,11 +123,11 @@ By default, btdu launches a terminal user interface where you can browse the res
 With the `--headless` switch, btdu runs without the interactive UI and prints a tree of the largest items to stdout:
 
     # btdu --headless --max-time=30s /mnt/btrfs
-    /mnt/btrfs (~97.56 GiB)
-    ├── @home (~45.23 GiB)
-    │   ├── user (~30.12 GiB)
-    │   └── .cache (~12.34 GiB)
-    └── @root (~35.78 GiB)
+    /mnt/btrfs (~97.56 GB)
+    ├── @home (~45.23 GB)
+    │   ├── user (~30.12 GB)
+    │   └── .cache (~12.34 GB)
+    └── @root (~35.78 GB)
 
 This is useful for quickly getting an overview without launching the full UI. Only nodes representing more than 1% of total space are shown.
 
