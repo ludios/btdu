@@ -2,7 +2,7 @@ btdu - sampling disk usage profiler for btrfs
 =============================================
 
 <p align="center">
-  <img src="https://dump.cy.md/e17c462459de465a66f2d511f3201866/btdu_0_6.png">
+  <img src="screenshot.png">
 </p>
 
 Some [btrfs](https://btrfs.wiki.kernel.org/) features may make it difficult to estimate what disk space is being used for:
