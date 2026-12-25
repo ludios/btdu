@@ -83,7 +83,13 @@ If a decision is missing, choose what the D program does, and add the question t
 	- A file that btdu also saw as a directory counts the samples of both. The D program's release build ignores what is in the directory.
 	- The number of groups with one sample stays right when a deletion makes groups equal.
 	- A deletion takes the deleted paths out of the tree under every profile, not only under the selected one.
-- Deletion is stricter: see step 8.
+- Deletion is stricter: see step 8. What the user notices:
+	- What can't be deleted safely is refused when the user presses `d` or `D`, with "Cannot delete: …", instead of after the question. The question shows directories with a slash at the end.
+	- Marked items aren't deleted if they are an exception under any profile, and not only under the selected one.
+	- If a subvolume contains other subvolumes, the error says that they must be deleted first.
+	- A snapshot has an empty directory where the original has a nested subvolume. It is removed like any other directory. D asks about it as if it were a subvolume, and then fails.
+	- After an error, the sizes are right, because what is gone is always taken out. So the message doesn't warn that they may be inaccurate.
+	- "This will free ~…" is left out while btdu doesn't have samples to compute it from.
 
 The interface differs in more details. `port/reference.patch` makes the D program do these the Rust way, so that the comparisons in `port/` don't need exceptions:
 
@@ -107,9 +113,11 @@ Not in the patch:
 - If several filesystems are mounted at the same place, the messages are about the last one, which hides the others.
 - With `--compare`, the baseline is loaded before sampling starts, and the warnings (another filesystem, another kind of space) come for live sampling too.
 - By default, there are as many workers as CPUs that btdu may use, and not as the computer has.
-- D's workers get a signal after a deletion, and number their samples so that btdu can drop those from before it. In Rust, a deletion will end the workers and start new ones.
+- D's workers get a signal after a deletion, and number their samples so that btdu can drop those from before it. In Rust, a deletion ends the workers and starts new ones with new seeds.
 - A control character at the start or the end of a typed file name is left out.
 - Ctrl+C while btdu asks for the name of a file cancels the export, and doesn't end btdu.
+- The name of a file is complete when the user presses Enter. In D, what was typed before the question, or before Ctrl+D, already counts.
+- Workers stay paused after Ctrl+Z and `fg`. `--wait-for-subprocesses` waits after an error too. A failed `--auto-mount` leaves the empty directory in `/tmp`, as a successful one does.
 - D ends with "ncurses call failed" if a popup is larger than the terminal.
 
 Add to this list before you accept another difference.
@@ -125,7 +133,7 @@ Add to this list before you accept another difference.
 | 5 | Files and text output | `binexp.d`, `impexp.d` | done |
 | 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | done |
 | 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | done |
-| 8 | Deletion | `ui/deletion.d` | |
+| 8 | Deletion | `ui/deletion.d` | done |
 | 9 | Switch to Rust | | |
 | 10 | Fix the copied bugs | | |
 
@@ -133,7 +141,7 @@ Add to this list before you accept another difference.
 
 In `port/`, which step 9 deletes. Each script says at the top how to use it.
 
-- **The D program** is the reference: commit 195a9c92f1ea with `port/reference.patch`, which has the accepted differences. Make it with `git clone --shared . DIR && cd DIR && git checkout 195a9c92f1ea && git apply …/port/reference.patch && nix build`. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
+- **The D program** is the reference: commit 195a9c92f1ea with `port/reference.patch`, which has the accepted differences. Make it with `git clone --shared . DIR && cd DIR && git checkout 195a9c92f1ea && git apply …/port/reference.patch && nix build`. If a later commit changes the D code, update the commit here and port the change (debd5d2cc3bc didn't need that, because it only changes builds with `debug(check)`). Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
 - `gen.py` writes a random `.btdu` file, and `btdufile.py` reads and writes the format independently of both programs.
 - `compare.py` runs both programs with 16 headless commands on each file. The order of children, of `seenAs`, and of the paths in a group doesn't count.
 - `screens.py` runs both programs in tmux and compares text, colors and cursor after every key: written sequences, then random keys.
@@ -185,7 +193,7 @@ For step 7: restore the terminal on SIGTERM and SIGINT, and end with status 1, a
 
 The ioctls, the worker processes, `--auto-mount`, the limits, seeds, restarting, and the main loop. Keep worker processes. Compare in the VM: on a filesystem that nothing writes to, `-j1 --seed=S --max-samples=N` must give the same export in both programs, except the durations. Then run the VM test with the Rust program, without `test_deletion_from_import`. Before that, change the tests that import JSON to import `.btdu`, which the D program must pass too.
 
-`port/vm.nix` runs `port/vm_compare.py`, which does this on each filesystem that the VM test makes, and also on mixed block groups, RAID5, RAID10 and DUP, and after deleting a file and a subvolume that are still open: 3,000 samples in each of four modes, and the screens after some keys. `port/samples.py` compares two exports without the durations. Seven likely mistakes in the worker were found by a unit test or by comparing samples of `/` on aclank.
+`port/vm.nix` runs `port/vm_compare.py`, which does this on each filesystem that the VM test leaves mounted at the end of a test, and also on mixed block groups, RAID0, RAID1, RAID5, RAID10, DUP, a device with slack, and after deleting a file and a subvolume that are still open: 3,000 samples in each of four modes, and the screens after some keys. `port/samples.py` compares two exports without the durations. Seven likely mistakes in the worker were found by a unit test or by comparing samples of `/` on aclank.
 
 Samples per second, D and Rust:
 
@@ -213,6 +221,13 @@ Test most of this without root and without the VM: `/tmp` on this machine is btr
 
 At the end, sample `/` on aclank with both programs and the same seeds, and compare memory, speed, and how far the sizes are apart. Files that change in between cause differences that aren't mistakes.
 
+The result, while other programs kept the computer busy:
+
+- One worker, 300,000 samples, `--expert`: 60,182 groups in the Rust program, of which 25 aren't in the D program's export, because files changed in the meantime. D needed 17 s and 81 MiB, Rust 16 s and 63 MiB.
+- 8 workers, 20 s: D took 669,000 samples, Rust 1,689,000; with `--physical`, 1,702,000 and 2,921,000. Of 14,430 items with at least 50 samples, the sizes differed by 0.45 standard errors in the median, by 1.3 or less for 95%, and by 0.1% of the filesystem at most.
+
+In the VM, `test_deletion_while_sampling` covers what needs root. The unit tests in `src/deletion/tests.rs` delete real files, and subvolumes if `/tmp` is on btrfs.
+
 ### 9. Switch to Rust
 
 Make the Rust program the default package, and use it in the NixOS module and in CI. Once the comparisons pass, record the Rust program's output and screens for a small part of the test data, and keep them as tests, so that the tests don't need the D program. Delete `source/`, the dub files, `ci/patches/`, `port/`, and about 260 lines of static builds in `flake.nix`. Update README.md, ARCHITECTURE.md and AGENTS.md, and merge what is still true in these notes into ARCHITECTURE.md.
@@ -239,6 +254,21 @@ All that the tricky areas note lists and that still exist, one commit each, with
 - The explanation of the error ENOTTY lacks a closing parenthesis, and "The contents of METADATA chunks is opaque" should have "are".
 - With `--compare`, percentages are computed from rounded differences.
 - If more files use an extent than fit into the 64 KiB buffer, the rest is ignored. `LOGICAL_INO_V2` takes a larger buffer.
+
+From the review of the sampling code:
+
+- With `--physical`, a position in a RAID0, RAID10, RAID5 or RAID6 chunk is assigned to the wrong stripe: the devices of a RAID0 chunk both get its even stripes, and never its odd ones.
+- The kernel returns at most 4 KiB of paths of one file, and the rest of its hard links is ignored. The header of the result says how many were left out.
+- An item of a tree that is larger than 3,992 bytes, such as a chunk with 123 stripes, ends btdu. `TREE_SEARCH_V2` takes a larger buffer.
+- Each worker reads the chunks itself. If btrfs adds one in between, the workers divide different spaces, and only the size that the first one reports counts.
+- `p`, Ctrl+L and Ctrl+Z don't close the question whether to restart, which says that any other key cancels. In a small window, the text of a question can be cut off, but Y still works.
+- R throws the samples away before it is known that sampling can start again.
+- `--max-samples=0` exports 0 as the size of the filesystem.
+- Opening a FIFO instead of a directory waits forever. So does copying a path if `wl-copy` hangs.
+- The messages about a wrong path to sample: which mount hides which is guessed from the paths (`statx` has the id of the mount); a path with a space isn't found in `/etc/fstab`; a proposed command replaces bytes that aren't UTF-8; without `/proc`, the message says that the top-level subvolume is mounted at "".
+- `--auto-mount` mounts the filesystem so that it can be written to, at a path in `/tmp` that others can know, and exports have that path.
+- Paused workers stay if btdu is killed with SIGKILL.
+- Some explanations are wrong for special cases: `<METADATA>` can have children in mixed block groups, the extent of an `<UNREACHABLE>` sample is partly in use, and the child of `<UNREACHABLE>` can be an error.
 
 Then consider threads instead of worker processes: without a garbage collector, the main reason for processes is gone.
 
