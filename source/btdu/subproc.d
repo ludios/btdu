@@ -626,6 +626,117 @@ unittest
 	expert = false;
 }
 
+version (unittest)
+{
+	/// Add a sharing group with one sample.
+	/// Params:
+	///   root  = The node which `paths` are relative to.
+	///   paths = The paths which use the extent; a path can use it more than once.
+	private void addTestGroup(BrowserPath* root, string[] paths)
+	{
+		import std.array : array;
+		auto globalPaths = paths.map!(path => GlobalPath(null, subPathRoot.appendPath(path))).array;
+		SharingGroup.sortPaths(globalPaths);
+		bool isNew;
+		auto group = Subprocess.saveSharingGroup(root, globalPaths, isNew);
+		assert(isNew);
+		Offset offset;
+		populateBrowserPathsFromSharingGroup(group, isNew, 1, (&offset)[0 .. 1], 7);
+		group.data.add(1, (&offset)[0 .. 1], 7);
+	}
+
+	/// Check that the represented samples of every directory in a tree are the sum of its children's.
+	/// Params:
+	///   node = The root of the tree.
+	///   path = The path of `node`, with a trailing slash.
+	/// Returns: The represented samples of each leaf that has any, by path.
+	private ulong[string] getTestLeaves(BrowserPath* node, string path = null)
+	{
+		ulong[string] leaves;
+		ulong total;
+		for (auto child = node.firstChild; child; child = child.nextSibling)
+		{
+			auto childPath = path ~ child.name[].idup;
+			auto samples = child.getSamples(SampleType.represented);
+			total += samples;
+			if (child.firstChild)
+				foreach (leaf, leafSamples; getTestLeaves(child, childPath ~ "/"))
+					leaves[leaf] = leafSamples;
+			else
+			if (samples)
+				leaves[childPath] = samples;
+		}
+		assert(node.getSamples(SampleType.represented) == total,
+			format!"%s has %d samples, but its children have %d"(
+				path, node.getSamples(SampleType.represented), total));
+		return leaves;
+	}
+}
+
+// Deleting files moves their samples to the copies which still exist
+unittest
+{
+	import std.array : array;
+
+	/// Params:
+	///   name     = Describes the case; must be unique.
+	///   groups   = The paths of each sharing group.
+	///   items    = The paths to delete, in this order.
+	///   excluded = If set, delete using marks, with a negative mark on this path.
+	///   expected = The represented samples of each leaf that has any after the deletion.
+	static void test(string name, string[][] groups, string[] items, string excluded, ulong[string] expected)
+	{
+		foreach (testExpert; [false, true])
+		{
+			resetSamplingState();
+			expert = testExpert;
+			auto root = browserRootPtr.appendName("\0" ~ name ~ (expert ? " (expert)" : ""));
+			foreach (group; groups)
+				addTestGroup(root, group);
+
+			auto nodes = items.map!(item => root.appendPath!true(item)).array;
+			if (excluded)
+			{
+				foreach (node; nodes)
+					node.setMark(true);
+				root.appendPath!true(excluded).setMark(false);
+			}
+			BrowserPath.remove(nodes, !!excluded);
+
+			auto leaves = getTestLeaves(root);
+			assert(leaves == expected, format!"%s, expert=%s: %s"(name, expert, leaves));
+			root.setMark(false);
+		}
+		resetSamplingState();
+		expert = false;
+	}
+
+	test("copy elsewhere",
+		[["other"], ["d/x", "e/yy"]],
+		["d"], null,
+		["other": 1, "e/yy": 1]);
+	test("copy in the same directory",
+		[["other"], ["d/x", "d/yy"]],
+		["d"], null,
+		["other": 1, "\0DELETED": 1]);
+	test("copy in the same file",
+		[["other"], ["x", "x"]],
+		["x"], null,
+		["other": 1, "\0DELETED": 1]);
+	test("copy in another deleted item",
+		[["other"], ["e/z"], ["d/x", "e/yy"]],
+		["e", "d"], null,
+		["other": 1, "\0DELETED": 2]);
+	test("undiscovered copy in a partly kept directory",
+		[["other"], ["d/kept/z"], ["d/x", "d/new/yy"]],
+		["d"], "d/kept",
+		["other": 1, "d/kept/z": 1, "\0DELETED": 1]);
+	test("undiscovered copy in an excluded directory",
+		[["other"], ["d/kept/z"], ["d/x", "d/kept/yy"]],
+		["d"], "d/kept",
+		["other": 1, "d/kept/z": 1, "d/kept/yy": 1]);
+}
+
 unittest
 {
 	import core.sys.posix.sys.wait : WIFSIGNALED, WTERMSIG, waitpid;

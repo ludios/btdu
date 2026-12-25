@@ -420,8 +420,10 @@ struct Browser
 				// Purge deleted subvolumes from the root cache
 				foreach (subvolumeID; deleter.deletedSubvolumeIDs)
 					globalRoots.remove(subvolumeID);
-				foreach (item; deleter.items)
-					item.browserPath.remove(item.obeyMarks);
+				BrowserPath.remove(
+					deleter.items.map!(item => item.browserPath).array,
+					deleter.items.any!(item => item.obeyMarks),
+				);
 				invalidateMark();
 				popup = Popup.none;
 				deleter.finish();

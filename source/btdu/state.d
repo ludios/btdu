@@ -554,30 +554,14 @@ auto toFilesystemPath(BrowserPath* path)
 		.stringifiable;
 }
 
-/// Remove a path at the given index from a sharing group.
-/// Shifts remaining paths and pathData down to fill the gap.
-/// The paths slice is shrunk by 1; pathData length is tracked via paths.length.
-private void removePathFromGroup(SharingGroup* group, size_t index)
-{
-	auto len = group.paths.length;
-	assert(index < len, "Index out of bounds");
-
-	// Shift paths down
-	foreach (i; index .. len - 1)
-		group.paths[i] = group.paths[i + 1];
-	group.paths = group.paths[0 .. len - 1];
-
-	// Shift pathData down
-	// Note: pathData[i].path and pathData[i].next pointers remain valid
-	// (they point to BrowserPaths/groups, not indices)
-	foreach (i; index .. len - 1)
-		group.pathData[i] = group.pathData[i + 1];
-}
-
 /// Evict a path from all its sharing groups using un-ingest/edit/re-ingest.
 /// This modifies sharing groups in-place to remove this path, redistributing
 /// samples to remaining paths or to a <DELETED> node if the group becomes empty.
-void evictPathFromSharingGroups(BrowserPath* path)
+/// Params:
+///   path      = The path to evict. It and all other nodes being deleted must be
+///               marked as deleted, but still be in the tree.
+///   obeyMarks = Whether the deletion is of everything with a positive mark.
+void evictPathFromSharingGroups(BrowserPath* path, bool obeyMarks)
 {
 	import std.traits : EnumMembers;
 
@@ -608,13 +592,29 @@ void evictPathFromSharingGroups(BrowserPath* path)
 		// 2. Unhash: Remove from the sharingGroups global HashMap before modifying paths
 		sharingGroups.remove(SharingGroup.Paths(group));
 
-		// 3. In-place delete ALL occurrences of this path
-		// (occurrences are adjacent, so keep removing at the same index)
-		while (ourIndex < group.paths.length &&
-		       group.pathData[ourIndex].path is path)
+		// 3. In-place delete ALL occurrences of this path.
+		// In expert mode, keep the other deleted paths for now: their nodes need them
+		// to find their next group, and will be evicted too.
+		// In non-expert mode, only this path has a node, so delete all deleted paths:
+		// if one became the representative, it would be added back to the tree.
+		bool shouldDelete(size_t i)
 		{
-			removePathFromGroup(group, ourIndex);
+			if (expert)
+				return group.pathData[i].path is path;
+			// Undiscovered files were deleted along with the directory they are in.
+			auto nearest = group.root.findNearest(&group.paths[i]);
+			return nearest.deleted || (obeyMarks && nearest.getEffectiveMark());
 		}
+		size_t numKept = 0;
+		foreach (i; 0 .. group.paths.length)
+			if (!shouldDelete(i))
+			{
+				group.paths[numKept] = group.paths[i];
+				group.pathData[numKept] = group.pathData[i];
+				numKept++;
+			}
+		assert(numKept < group.paths.length, "Evicted path is still in the sharing group");
+		group.paths = group.paths[0 .. numKept];
 
 		// 4. Handle empty group or recalculate representative
 		bool needsLinking = false;

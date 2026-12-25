@@ -1367,19 +1367,31 @@ struct BrowserPath
 		}
 	}
 
-	/// Approximate the effect of deleting the filesystem object represented by the path.
-	void remove(bool obeyMarks)
+	/// Approximate the effect of deleting filesystem objects.
+	/// Pass all objects which were deleted together in one call, so that the samples
+	/// of a deleted file don't move to another deleted file.
+	/// Params:
+	///   items     = The nodes of the deleted objects.
+	///   obeyMarks = Whether anything with a negative mark was kept.
+	static void remove(BrowserPath*[] items, bool obeyMarks)
 	{
-		if (deleting)
-			return; // already deleted
+		// Find all nodes to delete.
+		BrowserPath*[] nodes;
+		foreach (item; items)
+		{
+			assert(item.parent, "Cannot remove root node");
+			if (!item.deleting) // not already deleted
+				item.markForDeletion(obeyMarks, nodes);
+		}
 
-		assert(parent, "Cannot remove root node");
+		// Rebalance the hierarchy's statistics by updating and moving sample data as needed.
+		// This uses the tree to tell which paths were deleted, so don't change the tree yet.
+		import btdu.state : evictPathFromSharingGroups;
+		foreach (node; nodes)
+			evictPathFromSharingGroups(node, obeyMarks);
 
-		// Mark this subtree for deletion, to aid the rebalancing below.
-		markForDeletion(obeyMarks);
-
-		// Delete the subtree recursively.
-		doDelete();
+		foreach (node; nodes)
+			node.unlink();
 
 		// Mark that deletion has occurred, relaxing certain invariant checks
 		debug(check)
@@ -1393,45 +1405,62 @@ struct BrowserPath
 		incrementGeneration();
 	}
 
-	// Mark this subtree for deletion, to aid the rebalancing below.
-	private bool markForDeletion(bool obeyMarks)
+	/// Mark the nodes to delete in this subtree.
+	/// Params:
+	///   obeyMarks = Whether to keep anything with a negative mark, and the directories it is in.
+	///   nodes     = The marked nodes are appended to this, children before their parents.
+	/// Returns: Whether this node was marked.
+	private bool markForDeletion(bool obeyMarks, ref BrowserPath*[] nodes)
 	{
 		if (obeyMarks && mark == Mark.unmarked)
 			return false;
 		deleting = true;
 		for (auto p = firstChild; p; p = p.nextSibling)
-			if (!p.markForDeletion(obeyMarks))
+			if (!p.markForDeletion(obeyMarks, nodes))
 				deleting = false;
+		if (deleting)
+			nodes ~= &this;
 		return deleting;
 	}
 
-	private void doDelete()
+	/// Remove this node from its parent's children.
+	private void unlink()
 	{
-		// Evict children first
-		for (auto p = firstChild; p; p = p.nextSibling)
-			p.doDelete();
-
-		if (!deleting)
-			return;
-
-		// Rebalance the hierarchy's statistics by updating and moving sample data as needed.
-		evict();
-
-		// Unlink this node, removing it from the tree.
-		{
-			auto pp = parent.find(this.name[]);
-			assert(*pp == &this, "Child/parent mismatch during unlink");
-			*pp = this.nextSibling;
-		}
+		auto pp = parent.find(this.name[]);
+		assert(*pp == &this, "Child/parent mismatch during unlink");
+		*pp = this.nextSibling;
 	}
 
-	/// Clear all samples or move them elsewhere using un-ingest/edit/re-ingest.
-	/// This modifies sharing groups in-place to remove this path.
-	private void evict()
+	/// Find the node for `path` or, if there isn't one, for its closest parent which has one.
+	/// Params:
+	///   path = A path relative to this node.
+	BrowserPath* findNearest(in GlobalPath* path)
 	{
-		assert(parent, "Cannot evict root node");
-		import btdu.state : evictPathFromSharingGroups;
-		evictPathFromSharingGroups(&this);
+		auto node = &this;
+		bool found = true;
+
+		void walkSubPath(in SubPath* path)
+		{
+			if (!path.parent) // root
+				return;
+			walkSubPath(path.parent);
+			if (!found)
+				return;
+			if (auto child = path.name[] in *node)
+				node = child;
+			else
+				found = false;
+		}
+
+		void walkGlobalPath(in GlobalPath* path)
+		{
+			if (path.parent)
+				walkGlobalPath(path.parent);
+			walkSubPath(path.subPath);
+		}
+
+		walkGlobalPath(path);
+		return node;
 	}
 
 	/// Reset samples for a specific sample type on this node only
