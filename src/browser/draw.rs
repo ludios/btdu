@@ -961,8 +961,8 @@ impl Browser {
                 wand.write_markup("Error deleting:\n\n");
                 Self::draw_paths(wand, &print(path));
                 wand.end_line();
-                wand.write(message);
-                wand.write_markup("\n\nPress [q] to close.\n");
+                wand.write_lines(message);
+                wand.write_markup("\nPress [q] to close.\n");
             }
         }
     }
@@ -973,7 +973,7 @@ impl Browser {
         let height = wand.height();
         let mut room = wand.window(0, 0, (width - 6).min(60), height);
         room.x_overflow = Overflow::WrapWords;
-        let (text_width, text_height) = room.measure(|wand| wand.write(text));
+        let (text_width, text_height) = room.measure(|wand| wand.write_lines(text));
 
         let box_width  = (text_width + 4).min(width - 2);
         let box_height = (text_height + 2).min(height - 2);
@@ -988,7 +988,7 @@ impl Browser {
         window.window(0, box_height - 1, box_width, 1).write(&format!("╰{line}╯"));
         let mut inside = window.window(2, 1, box_width - 4, box_height - 2);
         inside.x_overflow = Overflow::WrapWords;
-        inside.write(text);
+        inside.write_lines(text);
     }
 
     /// Draws everything on an empty screen. Call [`Self::refresh`] before it if the data changed.

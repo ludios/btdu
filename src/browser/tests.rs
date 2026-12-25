@@ -528,4 +528,9 @@ fn messages_disappear() {
     session.browser.message.as_mut().unwrap().1 = Instant::now();
     assert!(!session.draw(80, 24).contains("Sorting by size"));
     assert_eq!(session.browser.message_end(), None);
+
+    session.browser.show_message("First:\n\n    second");
+    let screen = session.draw(80, 24);
+    let lines: Vec<_> = screen.lines().filter_map(|line| line.find(['╭', '│', '╰']).map(|start| &line[start..])).collect();
+    assert_eq!(lines, ["╭────────────╮", "│ First:     │", "│            │", "│     second │", "╰────────────╯"]);
 }

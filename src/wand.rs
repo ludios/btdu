@@ -311,6 +311,14 @@ impl Wand<'_> {
         }
     }
 
+    /// Writes lines of text, each of which ends its line.
+    pub fn write_lines(&mut self, text: &str) {
+        for line in text.lines() {
+            self.write(line);
+            self.end_line();
+        }
+    }
+
     pub fn write_bold(&mut self, text: &str) {
         let style = self.style;
         self.style.bold = true;
