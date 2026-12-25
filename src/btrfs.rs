@@ -23,6 +23,8 @@ pub const TOP_LEVEL: u64 = 5;
 pub const ROOT_DIRECTORY: u64 = 256;
 
 /// The kinds of items in trees.
+const INODE_REFERENCE:     u8 = 12;
+const INODE_REFERENCE2:    u8 = 13;
 const ROOT_BACK_REFERENCE: u8 = 144;
 const DEVICE_EXTENT:       u8 = 204;
 const CHUNK:               u8 = 228;
@@ -121,8 +123,9 @@ struct SearchArguments {
     /// How many items to find at most, and then how many were found.
     items: u32,
     unused: [u32; 9],
+    buffer_size: u64,
     /// For each item a header of 32 bytes, and then the item.
-    buffer: [u8; 3992],
+    buffer: [u8; 1 << 16],
 }
 
 #[repr(C)]
@@ -191,13 +194,16 @@ impl SubvolumeArguments {
 const IGNORE_OFFSET: u64 = 1;
 
 nix::ioctl_write_ptr!(snapshot_destroy, 0x94, 15, SubvolumeArguments);
-nix::ioctl_readwrite!(tree_search,     0x94, 17, SearchArguments);
 nix::ioctl_readwrite!(inode_lookup,    0x94, 18, LookupArguments);
 nix::ioctl_readwrite!(device_info,     0x94, 30, DeviceInfo);
 nix::ioctl_read!     (filesystem_info, 0x94, 31, FilesystemInfo);
 nix::ioctl_readwrite!(inode_paths,     0x94, 35, PathsArguments);
 nix::ioctl_readwrite!(logical_owners,  0x94, 36, OwnersArguments);
 nix::ioctl_readwrite!(logical_owners2, 0x94, 59, OwnersArguments);
+
+// The number doesn't include the size of the buffer
+const TREE_SEARCH: nix::libc::Ioctl = nix::request_code_readwrite!(0x94, 17, offset_of!(SearchArguments, buffer)) as _;
+nix::ioctl_readwrite_bad!(tree_search, TREE_SEARCH, SearchArguments);
 
 /// What the kernel fills with a list: a header, a list of numbers, and more that these refer to.
 struct ListBuffer {
@@ -207,7 +213,8 @@ struct ListBuffer {
 
 impl ListBuffer {
     const BYTES: u64 = 1 << 16;
-    /// The header consists of 4 numbers with 32 bits each. The third is the length of the list.
+    /// The header consists of 4 numbers with 32 bits each. The third is the length of the list, and
+    /// the last one is how much longer it would be if there were more space.
     const HEADER_WORDS: usize = 2;
 
     fn new() -> ListBuffer {
@@ -219,9 +226,18 @@ impl ListBuffer {
     }
 
     fn list(&self) -> &[u64] {
-        let mut length = [0; 4];
-        length.copy_from_slice(&self.words[1].to_ne_bytes()[..4]);
-        &self.words[Self::HEADER_WORDS..][..u32::from_ne_bytes(length) as usize]
+        &self.words[Self::HEADER_WORDS..][..self.lengths()[0] as usize]
+    }
+
+    /// Whether the kernel left out a part of the list.
+    fn is_incomplete(&self) -> bool {
+        self.lengths()[1] > 0
+    }
+
+    fn lengths(&self) -> [u32; 2] {
+        let bytes = self.words[1].to_ne_bytes();
+        let (lengths, _) = bytes.as_chunks();
+        [lengths[0], lengths[1]].map(u32::from_ne_bytes)
     }
 
     /// The string that starts `position` bytes after the header, and ends with a zero byte.
@@ -266,7 +282,8 @@ fn search(
             max_kind: kind.into(),
             items: u32::MAX,
             unused: [0; 9],
-            buffer: [0; 3992],
+            buffer_size: 1 << 16,
+            buffer: [0; 1 << 16],
         };
         // SAFETY: the structure is the one that the kernel expects
         unsafe { tree_search(fs.as_raw_fd(), &mut arguments) }.map_err(Failure::of("tree search"))?;
@@ -489,6 +506,33 @@ pub fn owners(fs: &File, logical: u64, ignore_offset: bool) -> Result<Vec<Owner>
     Ok(owners.iter().map(|&[inode, _, subvolume]| Owner { inode, subvolume }).collect())
 }
 
+/// Takes bytes from the start of `item`.
+fn take<'a>(item: &mut &'a [u8], count: usize) -> Result<&'a [u8]> {
+    item.split_off(..count).ok_or_else(|| Failure::new("an item is too short"))
+}
+
+/// Finds all paths of a file, even if there are many. This is slower than [`paths`].
+fn many_paths(subvolume: &File, inode: u64) -> Result<Vec<Vec<u8>>> {
+    let mut names = Vec::new();
+    // One item has the names in one directory. The other kind is for those that don't fit there
+    search(subvolume, 0, inode..=inode, INODE_REFERENCE, |_, directory, mut item| {
+        while !item.is_empty() {
+            let length = number::<2>(take(&mut item, 10)?, 8)?;
+            names.push((directory, take(&mut item, length as usize)?.to_vec()));
+        }
+        Ok(())
+    })?;
+    search(subvolume, 0, inode..=inode, INODE_REFERENCE2, |_, _, mut item| {
+        while !item.is_empty() {
+            let header = take(&mut item, 18)?;
+            names.push((number::<8>(header, 0)?, take(&mut item, number::<2>(header, 16)? as usize)?.to_vec()));
+        }
+        Ok(())
+    })?;
+    let path = |(directory, name): (u64, Vec<u8>)| Ok([lookup(subvolume, 0, directory)?.1, name].concat());
+    names.into_iter().map(path).collect()
+}
+
 /// Finds all paths of a file. `subvolume` is any directory in the subvolume that contains it, and
 /// the paths start at its root.
 pub fn paths(subvolume: &File, inode: u64) -> Result<Vec<Vec<u8>>> {
@@ -496,6 +540,10 @@ pub fn paths(subvolume: &File, inode: u64) -> Result<Vec<Vec<u8>>> {
     let mut arguments = PathsArguments { inode, size: ListBuffer::BYTES, unused: [0; 4], buffer: buffer.address() };
     // SAFETY: the structure is the one that the kernel expects, and the buffer is as large as it says
     unsafe { inode_paths(subvolume.as_raw_fd(), &mut arguments) }.map_err(Failure::of("ino paths"))?;
+    // The kernel returns at most 4 KiB
+    if buffer.is_incomplete() {
+        return many_paths(subvolume, inode);
+    }
     Ok(buffer.list().iter().map(|&position| buffer.string(position)).collect())
 }
 
@@ -520,7 +568,7 @@ pub fn create_subvolume(directory: &File, name: &CStr) -> nix::Result<()> {
 
 const _: () = {
     assert!(size_of::<SubvolumeArguments>() == 4096);
-    assert!(size_of::<SearchArguments>() == 4096 && offset_of!(SearchArguments, buffer) == 104);
+    assert!(offset_of!(SearchArguments, buffer) == 112);
     assert!(size_of::<LookupArguments>() == 4096);
     assert!(size_of::<FilesystemInfo>() == 1024);
     assert!(size_of::<DeviceInfo>() == 4096 && offset_of!(DeviceInfo, path) == 3072);

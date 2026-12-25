@@ -1941,6 +1941,22 @@ def test_shared_size_reflinks():
     print(f"  ✓ Shared size with reflinks verified: shared={shared_samples} samples")
 
 
+def test_many_hard_links():
+    """The kernel returns at most 4 KiB of paths of one file, but btdu must find all of them."""
+    setup_btrfs_basic()
+    name = "long-name-" * 20
+    machine.succeed("btrfs subvolume create /mnt/btrfs/subvolume",
+                    "dd if=/dev/urandom of=/mnt/btrfs/subvolume/file bs=1M count=20",
+                    f"""cd /mnt/btrfs/subvolume && for i in $(seq 100); do
+                        mkdir $i && ln file $i/{name} && ln file {name}$i || exit
+                    done""",
+                    "sync")
+    run_btdu("--expert --headless --export-seen-as --export=/tmp/links.json --max-samples=1000 /mnt/btrfs")
+    node = get_node(verify_json_export("/tmp/links.json")["root"], [SINGLE, DATA, "subvolume", "file"])
+    expected = ["file"] + [path for i in range(1, 101) for path in (f"{i}/{name}", f"{name}{i}")]
+    assert set(node["seenAs"]) == {f"/subvolume/{path}" for path in expected}
+
+
 def test_lexicographic_path_selection():
     """Test lexicographic ordering for same-length paths."""
     setup_btrfs_basic()
@@ -2110,6 +2126,7 @@ def execute_all_tests():
         test_represented_size_unique,
         test_exclusive_size_clones,
         test_shared_size_reflinks,
+        test_many_hard_links,
         test_lexicographic_path_selection,
         test_seenas_for_nonrepresentative_paths,
     ]
