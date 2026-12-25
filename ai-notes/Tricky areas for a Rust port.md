@@ -21,6 +21,16 @@ These are also still in the D code:
 - **P and I on a JSON import erase its numbers and leave the popup open**: `startRebuild` resets the tree, but there are no groups to rebuild it from, so the main loop never sees a rebuild finish (a reviewer ran it).
 - **Workers can fall behind the generation counter for good.** Each deletion sends SIGUSR1, and signals that arrive while a worker is stopped collapse into one. After two deletions while paused, every later sample from that worker is discarded. Send the generation itself instead of counting signals.
 
+- **Deleting twice can make a directory's total too small** (ran at 913c80ebb553), because eviction can link a group again at the head of a node's list. When that group is edited later, `getNext` returns null for it, so a total copied from the children at that moment misses the node's other groups. In a unittest without `--expert`: add the groups `other`, `a d/x d/yyy` and `d/x`, delete `a`, then `d/x`. `d` then has 0 samples, and its child `d/yyy` has 1.
+- **A rebuild counts the marked exclusive samples twice**: `startRebuild` resets `markTotalSamples`, but not the exclusive total in `marked` (a reviewer ran it).
+- **After a restart, a deleted node still points to its freed groups**, because the reset walks the tree from the root. The UI can still be showing that node.
+- **Merging groups doesn't correct `numSingleSampleGroups`**, so the coverage estimate comes out too low.
+- With `--compare`:
+	- P and I erase the numbers of a JSON baseline, as they do for a JSON import.
+	- With `--expert`, pressing `m` until it shows the distributed size ends btdu: `sizeMetricSampleType` has `assert(false)` for it (a reviewer ran it).
+	- The text output leaves out items that only the baseline has (ran), and items that now have less than 1% of the samples, however much they shrank. If the current data has 0 samples, it prints nothing.
+	- A live run doesn't warn if the baseline was sampled in another mode, or on another filesystem, because the check runs before the first worker reports the UUID.
+
 ## Tree and sharing groups
 
 - **The order of the four phases in `populateOrUnpopulateBrowserPathsFromSharingGroup` matters.** `updateStructure` copies the children's current sums into a new `AggregateData`, so it must run after the nodes are created but before the group is linked; otherwise samples count twice.
