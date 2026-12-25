@@ -20,6 +20,7 @@ use crate::options::ExportFormat;
 use crate::rules::{PathRule, RuleKind};
 use crate::samples::SampleType;
 use crate::terminal::Key;
+use crate::worker;
 
 use targets::{count_freed, marked_targets, selected_target};
 
@@ -688,7 +689,8 @@ impl Browser {
                 let mut result = Ok(());
                 if data.live.is_none() {
                     let fs_path = Path::new(OsStr::from_bytes(&data.main.fs_path));
-                    result = open_top_level(fs_path, data.main.fs_id).map(drop);
+                    result = open_top_level(fs_path, data.main.fs_id)
+                        .and_then(|root| worker::check(&root, data.main.physical));
                 }
                 match result {
                     Ok(())     => self.popup = Some(Popup::Restart),

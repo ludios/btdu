@@ -331,6 +331,12 @@ fn send_samples(fs_path: &Path, physical: bool, seed: u32, input: &mut File, out
     }
 }
 
+/// Finds out whether a worker can sample the filesystem that contains `fs`, and returns the reason if
+/// not. `physical` is as for [`run`].
+pub fn check(fs: &File, physical: bool) -> Result<(), String> {
+    zones(fs, physical).map(drop).map_err(|failure| failure.to_string())
+}
+
 /// Sends samples to standard output until nobody reads them any more. Standard input can ask it to
 /// forget the subvolumes; see [`protocol`](crate::protocol).
 ///

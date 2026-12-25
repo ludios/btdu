@@ -291,10 +291,15 @@ def test_binary_export_import():
 SESSION = "btdu"
 
 
-def start_interface(args):
-    """Start btdu in a terminal. Ends any earlier one."""
+def start_interface(args, program="btdu"):
+    """Start btdu in a terminal. Ends any earlier one.
+
+    Args:
+        args: The arguments for btdu
+        program: A command that starts btdu with the arguments after it
+    """
     machine.execute(f"tmux kill-session -t {SESSION}")
-    machine.succeed(f"tmux new-session -d -s {SESSION} -x 100 -y 30 'btdu --wait-for-subprocesses {args}; echo BTDUEXIT:$?; sleep 60'")
+    machine.succeed(f"tmux new-session -d -s {SESSION} -x 100 -y 30 '{program} --wait-for-subprocesses {args}; echo BTDUEXIT:$?; sleep 60'")
 
 
 def press(key):
@@ -376,6 +381,11 @@ def test_interactive_sampling():
     # Start sampling while viewing an import
     path = "/tmp/interactive-sampling.btdu"
     run_btdu(f"--headless --export={path} --max-samples=10 /mnt/btrfs")
+    # Other users can't, and keep the imported samples
+    start_interface(f"--import {path}", program="setpriv --reuid=nobody --clear-groups btdu")
+    wait_for_text("[IMPORT]")
+    press("R")
+    wait_for_text("Cannot start live sampling: ")
     start_interface(f"--import {path}")
     wait_for_text("[IMPORT]")
     press("R")
