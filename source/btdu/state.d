@@ -513,6 +513,7 @@ void resetSamplingState()
 	currentGeneration = 0;
 	imported = false;
 	state.aggregateOnly = false;
+	debug(check) deletionOccurred = true; // the nodes stay, without samples
 }
 
 bool toFilesystemPath(BrowserPath* path, void delegate(const(char)[]) sink)
