@@ -45,6 +45,7 @@ impl Mount {
 }
 
 /// Undoes what the kernel does with spaces and backslashes, which it writes as `\040` and `\134`.
+/// `/etc/fstab` has them in the same way.
 fn unescape(field: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut rest = field;
@@ -155,13 +156,12 @@ fn explain_device(device: &Path, mounts: &[Mount]) -> String {
     )
 }
 
-/// Whether something is mounted at `path` when the system starts.
-fn is_in_fstab(path: &Path) -> bool {
-    let content = fs::read("/etc/fstab").unwrap_or_default();
+/// Whether something is mounted at `path` when the system starts. `content` is that of `/etc/fstab`.
+fn is_in_fstab(content: &[u8], path: &Path) -> bool {
     content.split(|&byte| byte == b'\n').any(|line| {
         let mut fields = line.split(u8::is_ascii_whitespace).filter(|field| !field.is_empty());
         let first = fields.next().unwrap_or_default();
-        !first.starts_with(b"#") && fields.next() == Some(path.as_os_str().as_bytes())
+        !first.starts_with(b"#") && fields.next().is_some_and(|field| unescape(field) == path.as_os_str().as_bytes())
     })
 }
 
@@ -214,7 +214,7 @@ fn explain_subvolume(path: &Path, mount: &Mount, mounts: &[Mount]) -> String {
         "  Your system was configured to mount a subvolume rather than the\n  \
          top-level filesystem. This is common for systems using btrfs snapshots.\n"
     };
-    if is_in_fstab(path) {
+    if is_in_fstab(&fs::read("/etc/fstab").unwrap_or_default(), path) {
         text += "  This configuration is set in /etc/fstab.\n";
     }
 
@@ -350,6 +350,13 @@ mod tests {
         let file = File::open("/proc/self/../version").unwrap();
         assert_eq!(find_mount(&mounts(), &file).map(|mount| &*mount.path), Some(Path::new("/proc")));
         assert_eq!(find_mount(&[], &file), None);
+    }
+
+    #[test]
+    fn fstab_has_escaped_paths_and_comments() {
+        let content = b"# /dev/a /old btrfs\n\n  /dev/a\t/mnt/a\\040b  btrfs subvol=/x 0 0\nnone";
+        assert!(is_in_fstab(content, Path::new("/mnt/a b")));
+        assert!(!is_in_fstab(content, Path::new("/old")) && !is_in_fstab(content, Path::new("/mnt/a")));
     }
 
     #[test]
