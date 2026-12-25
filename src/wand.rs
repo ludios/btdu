@@ -145,6 +145,8 @@ pub struct Wand<'a> {
     max_x: i32,
     /// Where the last character was after which a line can be broken.
     last_break: Option<(i32, i32)>,
+    /// How many columns the last character took.
+    last_width: i32,
 
     pub x_overflow: Overflow,
     pub style: Style,
@@ -163,6 +165,7 @@ impl Wand<'_> {
             margin: 0,
             max_x: 0,
             last_break: None,
+            last_width: 0,
             x_overflow: Overflow::Never,
             style: Style::default(),
         }
@@ -196,6 +199,7 @@ impl Wand<'_> {
             margin: 0,
             max_x: 0,
             last_break: None,
+            last_width: 0,
             x_overflow: self.x_overflow,
             style: self.style,
         }
@@ -219,12 +223,14 @@ impl Wand<'_> {
 
     /// Puts a character on the grid, if the place is visible. If only a part of a wide character is
     /// visible, there will be a space.
-    fn poke(&mut self, x: i32, y: i32, mut cell: Cell) {
-        if self.is_visible(x, y) {
-            if !self.is_visible(x + i32::from(cell.width) - 1, y) {
-                cell = Cell::narrow(' ', cell.style);
-            }
-            self.grid.put(x + self.window.left, y + self.window.top, cell);
+    fn poke(&mut self, x: i32, y: i32, cell: Cell) {
+        let left = self.window.left;
+        let top  = self.window.top;
+        let mut columns = x..x + i32::from(cell.width);
+        if columns.clone().all(|x| self.is_visible(x, y)) {
+            self.grid.put(x + left, y + top, cell);
+        } else if let Some(x) = columns.find(|&x| self.is_visible(x, y)) {
+            self.grid.put(x + left, y + top, Cell::narrow(' ', cell.style));
         }
     }
 
@@ -236,23 +242,19 @@ impl Wand<'_> {
     /// Starts a new line because this one doesn't have room for a character with `next_width`
     /// columns, and moves the start of an unfinished word to it.
     fn wrap(&mut self, next_width: i32) {
-        let Wand { x: end, y, .. } = *self;
+        let Wand { x: end, y, last_break, last_width, .. } = *self;
         self.max_x = self.max_x.max(self.width());
         self.end_line();
-        let space = Cell::narrow(' ', self.style);
 
-        let Some((last_break, _)) = self.last_break.filter(|&(_, line)| line == y) else {
-            // Hyphenate, but not next to wide characters: their languages don't do that
-            if next_width == 1 && end >= 2 && self.is_visible(end - 1, y) && self.peek(end - 1, y).width > 0 {
-                let moved = self.peek(end - 1, y).clone();
-                self.put(moved);
-                self.poke(end - 1, y, Cell::narrow('‐', self.style));
-            }
-            return;
-        };
-        let mut start = last_break + 1;
-        while start < end && self.is_visible(start, y) && *self.peek(start, y) == space {
-            start += 1;
+        // Hyphenate a word that is longer than a line, but not next to wide characters, where most
+        // languages don't do that
+        let mut start = end;
+        let mut replacement = Cell::narrow(' ', self.style);
+        if let Some((last_break, _)) = last_break.filter(|&(_, line)| line == y) {
+            start = last_break + 1;
+        } else if next_width == 1 && last_width == 1 && end - self.margin >= 2 {
+            start = end - 1;
+            replacement = Cell::narrow('‐', self.style);
         }
         while start < end {
             // What is written outside of the visible part is lost. Only the length matters: when the
@@ -260,7 +262,7 @@ impl Wand<'_> {
             let mut moved = Cell::narrow('•', self.style);
             if self.is_visible(start, y) {
                 moved = self.peek(start, y).clone();
-                self.poke(start, y, space.clone());
+                self.poke(start, y, replacement.clone());
             }
             start += i32::from(moved.width.max(1));
             self.put(moved);
@@ -302,6 +304,7 @@ impl Wand<'_> {
         self.poke(self.x, self.y, cell);
         self.x += width;
         self.max_x = self.max_x.max(self.x);
+        self.last_width = width;
     }
 
     /// Writes text on one line, unless it is wrapped.
@@ -630,6 +633,24 @@ pub mod tests {
     }
 
     #[test]
+    fn measuring_and_drawing_break_the_same_lines() {
+        for overflow in [Overflow::Hide, Overflow::Ellipsis, Overflow::Wrap, Overflow::WrapWords, Overflow::WrapPath] {
+            for text in ["abcdefghijklmno pq", "ab cde日", "日本語abcdef 日ab/cde/fghijk本", "a b c  日 e/f/", "日 本"] {
+                for width in 1..12 {
+                    drawn(width, 30, |wand| {
+                        wand.x_overflow = overflow;
+                        let measured = wand.measure(|wand| wand.write(text));
+                        wand.write(text);
+                        wand.finish_line();
+                        assert_eq!(wand.content_size(0), measured, "{overflow:?} {text:?} {width}");
+                    });
+                }
+            }
+        }
+        assert_eq!(drawn(7, 2, write_with(Overflow::WrapWords, "ab cde日")), ["ab", "cde日"]);
+    }
+
+    #[test]
     fn tables_have_aligned_columns() {
         let texts = [["Name", "n"], ["a", "10"], ["long name", "7"]];
         let lines = drawn(20, 5, |wand| {
@@ -650,5 +671,6 @@ pub mod tests {
         assert_eq!(drawn(7, 1, |wand| wand.write_without_middle("abcdefg")), ["abcdefg"]);
         assert_eq!(drawn(7, 1, |wand| wand.write_without_middle("abcdefgh")), ["abc…fgh"]);
         assert_eq!(drawn(6, 1, |wand| wand.write_without_middle("abcdefgh")), ["ab…fgh"]);
+        assert_eq!(drawn(7, 1, |wand| wand.write_without_middle("abcdefgh日本")), ["abc… 本"]);
     }
 }
