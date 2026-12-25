@@ -43,6 +43,19 @@ Nobody has measured how many groups a real node has or how many paths a real gro
 
 `subPathRoot` and each `browserRoot` are the first item of their arena, and have `parent: None`. `marked` isn't a node: it never has a name, parent or children, and 14 places compare a node with its address. It becomes a struct of totals, and "the UI is showing the marks" becomes a variant of an enum that says what the UI is showing.
 
-## Not decided yet: where the `--compare` baseline lives
+## Decided by the user 2026-12-25: the `--compare` baseline has arenas of its own
 
-In arenas of its own, in shared arenas as in D, or in one tree together with the main data.
+	struct App {
+	    main:     Dataset<Main>,
+	    baseline: Option<Dataset<Baseline>>,
+	}
+
+`Dataset<D>` owns its nodes, `SubPath`s, subvolume roots, groups and links, and its ids are `Id<D, T>`, so using an id of the main data on the baseline is a compile error (tried with `rustc`).
+
+- D allocates the nodes of both from shared arenas. This is why a `.btdu` export made after `--compare` with a `.btdu` baseline contains the baseline's file names; in the port, that can't happen. It is a deliberate difference from D's output.
+- The shared arenas don't save memory in D: `binexp.d:795` creates each imported `SubPath` without adding it to its parent's children, so nothing else ever finds it.
+- One module looks up a node of the main tree in the baseline, by name, as `findInCompareTree` does. Nothing outside it keeps baseline ids.
+- Items that only the baseline has still get an empty node in the main tree, as in D, so that the UI can point at them.
+- A restart of sampling can also drop the main `SubPath`s, which D keeps, because the UI holds only ids of tree nodes.
+
+Rejected: **one tree with numbers for both datasets.** It wouldn't need the lookup or the empty nodes, but about 20 loops over children would each have to skip items that only the other dataset has, and a path that was a file in one and is a directory in the other would break the rule that a node has either groups or children. Reconsider it if comparing grows, for example to more than two datasets.
