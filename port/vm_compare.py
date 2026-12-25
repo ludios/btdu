@@ -67,8 +67,9 @@ def play(program, options):
 
 
 def compare_more():
-    """Compare on filesystems that the other tests don't make."""
-    for options in ("--mixed /dev/vdb", "-d raid5 -m raid1 /dev/vdb /dev/vdc", "-d raid10 -m raid10 /dev/vdb /dev/vdc",
+    """Compare on filesystems that the other tests don't make, or that they unmount themselves."""
+    for options in ("--mixed /dev/vdb", "-b 512M /dev/vdb", "-d raid0 -m raid1 /dev/vdb /dev/vdc",
+                    "-d raid1 -m raid1 /dev/vdb /dev/vdc", "-d raid5 -m raid1 /dev/vdb /dev/vdc", "-d raid10 -m raid10 /dev/vdb /dev/vdc",
                     "-d dup /dev/vdb"):
         cleanup_btrfs()
         print(f"mkfs.btrfs {options}...")

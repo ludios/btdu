@@ -22,7 +22,7 @@ in
   skipTypeCheck = true;
   skipLint = true;
   testScript = ''
-    SKIPPED_TESTS = [ "test_deletion_from_import" ]
+    SKIPPED_TESTS = [ ]
     PROGRAMS = { "d": "${old}/bin/btdu", "rust": "${btdu}/bin/btdu" }
     COMPARE = "${pkgs.python3}/bin/python3 ${./.}/samples.py"
     TIME = "${pkgs.time}/bin/time"
