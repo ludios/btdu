@@ -723,13 +723,15 @@ impl Browser {
     /// Handles a key that text which can be scrolled understands.
     fn handle_text_key(&mut self, key: Key) {
         let Scroll { x, y } = &mut self.text_scroll;
+        // The first and the last line can be covered by markers that there is more
+        let page = (y.visible_size - 2).max(1);
         match key {
             Key::Up    | Key::Char('k') => y.offset -= 1,
             Key::Down  | Key::Char('j') => y.offset += 1,
             Key::Left  | Key::Char('h') => x.offset -= 1,
             Key::Right | Key::Char('l') => x.offset += 1,
-            Key::PageUp                 => y.offset -= y.visible_size,
-            Key::PageDown               => y.offset += y.visible_size,
+            Key::PageUp                 => y.offset -= page,
+            Key::PageDown               => y.offset += page,
             Key::Home                   => y.offset -= y.content_size,
             Key::End                    => y.offset += y.content_size,
             _ => {}

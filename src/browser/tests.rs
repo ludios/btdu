@@ -6,6 +6,7 @@ use crate::deletion::tests::{Files, target};
 use crate::disk_map::{Category, DiskMap, SECTORS};
 use crate::path_set::PathSet;
 use crate::wand::tests::drawn;
+use std::collections::HashSet;
 
 /// The interface with something to show.
 pub struct Session {
@@ -376,6 +377,22 @@ n  │ Physical │ Logical
 ";
     let screen = session.draw(70, 30);
     assert!(screen.contains(expected), "{screen}");
+}
+
+#[test]
+fn paging_shows_every_line() {
+    let mut session = Session::new(&FILES, None);
+    session.press("?");
+    let is_text = |line: &&str| line.contains("·") || line.contains("http");
+    let all = session.draw(80, 100);
+    let mut seen = HashSet::new();
+    for _ in 0..all.lines().count() {
+        seen.extend(session.draw(80, 8).lines().map(str::to_string));
+        session.press("PageDown");
+    }
+    for line in all.lines().filter(is_text) {
+        assert!(seen.contains(line), "{line}");
+    }
 }
 
 /// Makes the main dataset one that is being sampled.

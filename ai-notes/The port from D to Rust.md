@@ -64,6 +64,7 @@ Interface:
 - Paths start with `//` if the filesystem is mounted at `/`.
 - Lines and paths are measured in bytes or characters instead of columns, so wide characters are cut or drawn at the wrong place. Messages of several lines show `?` instead of the line ends.
 - `p`, Ctrl+L and Ctrl+Z don't close a question, which says that any other key cancels.
+- PageUp and PageDown skip two lines of a text, because the markers that there is more cover them.
 - Enter in the list of marks doesn't select the item, and Space there jumps to the top.
 - The help for a wrong path to sample guesses which mount it is in, doesn't find paths with spaces in `/etc/fstab`, and proposes wrong commands for names that aren't UTF-8.
 

@@ -418,25 +418,25 @@
 22 • • • • • • • • • • • • • • more - press {r}[{br}↓{r}]{} to view • • • • • • • • • • • • • •
 --- PageDown
  2 • • • • • • • • • • • • • • more - press {r}[{br}↑{r}]{} to view • • • • • • • • • • • • • •
- 3  Copy selected path to clipboard ············· {r}[{br}y{r}]{}
- 4  Prefer selected path (toggle) ····· {r}[{br}⇧ Shift{r}]{}+{r}[{br}P{r}]{}
- 5  Ignore selected path (toggle) ····· {r}[{br}⇧ Shift{r}]{}+{r}[{br}I{r}]{}
- 6  Mark / unmark selected item ·············· {r}[{br}    {r}]{}
- 7  Invert marks ································ {r}[{br}*{r}]{}
- 8  View all marks ···················· {r}[{br}⇧ Shift{r}]{}+{r}[{br}M{r}]{}
- 9  Delete all marked items ··········· {r}[{br}⇧ Shift{r}]{}+{r}[{br}D{r}]{}
-10  Export results to file ············ {r}[{br}⇧ Shift{r}]{}+{r}[{br}O{r}]{}
-11  Clear and redraw the screen ·········· {r}[{br}Ctrl{r}]{}+{r}[{br}l{r}]{}
-12  Close information panel or quit btdu ········ {r}[{br}q{r}]{}
-13 
-14  Press {r}[{br}q{r}]{} to exit this help screen and return to btdu.
+ 3  Toggle information panels ··············· {r}[{br}Tab ↹{r}]{}
+ 4  Delete the selected file or directory ······· {r}[{br}d{r}]{}
+ 5  Copy selected path to clipboard ············· {r}[{br}y{r}]{}
+ 6  Prefer selected path (toggle) ····· {r}[{br}⇧ Shift{r}]{}+{r}[{br}P{r}]{}
+ 7  Ignore selected path (toggle) ····· {r}[{br}⇧ Shift{r}]{}+{r}[{br}I{r}]{}
+ 8  Mark / unmark selected item ·············· {r}[{br}    {r}]{}
+ 9  Invert marks ································ {r}[{br}*{r}]{}
+10  View all marks ···················· {r}[{br}⇧ Shift{r}]{}+{r}[{br}M{r}]{}
+11  Delete all marked items ··········· {r}[{br}⇧ Shift{r}]{}+{r}[{br}D{r}]{}
+12  Export results to file ············ {r}[{br}⇧ Shift{r}]{}+{r}[{br}O{r}]{}
+13  Clear and redraw the screen ·········· {r}[{br}Ctrl{r}]{}+{r}[{br}l{r}]{}
+14  Close information panel or quit btdu ········ {r}[{br}q{r}]{}
 15 
-16  For terminology explanations, see:
-17  https://github.com/ludios/btdu/blob/prime/CONCEPTS.md
-18 
-19  To report bugs in this port to Rust:
-20  https://github.com/ludios/btdu/issues
-21 
+16  Press {r}[{br}q{r}]{} to exit this help screen and return to btdu.
+17 
+18  For terminology explanations, see:
+19  https://github.com/ludios/btdu/blob/prime/CONCEPTS.md
+20 
+21  To report bugs in this port to Rust:
 --- Esc
  1 ═══{r} Viewing: {br}<DATA>{r} {}═══════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═══════════════════
  2  This node holds samples from chunks in║     897.4ms [##########] /<TREE_300>
