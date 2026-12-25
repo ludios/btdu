@@ -314,8 +314,6 @@ impl Sampler {
 
     /// Kills the workers.
     pub fn stop(&mut self) {
-        // Otherwise they could stay until this program exits
-        self.killed.retain_mut(|process| !matches!(process.try_wait(), Ok(Some(_))));
         for mut worker in self.workers.drain(..) {
             // This only fails if it has already exited
             let _ = worker.process.kill();
@@ -376,6 +374,8 @@ impl Sampler {
         const TURN: Duration = Duration::from_micros(1_000_000 / 60);
         let max_samples = self.settings.max_samples.filter(|_| self.has_limits).unwrap_or(u64::MAX);
         let end = Instant::now() + TURN;
+        // Otherwise they could stay until this program exits
+        self.killed.retain_mut(|process| !matches!(process.try_wait(), Ok(Some(_))));
         let count = self.workers.len();
         for (index, worker) in self.workers.iter_mut().enumerate() {
             let now = Instant::now();
