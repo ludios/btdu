@@ -1,6 +1,7 @@
 //! Takes samples: starts workers, adds what they find to the data, and knows when to stop.
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -22,6 +23,7 @@ use crate::disk_map::{Category, DiskMap};
 use crate::options::Resolution;
 use crate::paths::{GlobalPath, Paths, SubPathId};
 use crate::protocol::{Message, Sample, Use};
+use crate::random::Random;
 use crate::rules::PathRule;
 use crate::samples::Offset;
 
@@ -220,6 +222,8 @@ impl Worker {
 pub struct Settings {
     /// One for each worker. They choose the places.
     pub seeds: Vec<u32>,
+    /// For the seeds of workers that replace others, which must choose other places.
+    pub random: Random,
     pub max_samples: Option<u64>,
     pub max_time: Option<Duration>,
     pub min_resolution: Option<Resolution>,
@@ -246,10 +250,9 @@ impl Sampler {
     /// Replaces the samples in the main dataset, if there are any, by new ones.
     pub fn start(&mut self, data: &mut Datasets) -> Result<(), String> {
         self.stop();
-        self.killed.retain_mut(|process| !matches!(process.try_wait(), Ok(Some(_))));
         let main = &mut data.main;
         main.reset();
-        let fs_path = Path::new(std::ffi::OsStr::from_bytes(&main.fs_path));
+        let fs_path = Path::new(OsStr::from_bytes(&main.fs_path));
         main.fs_id = File::open(fs_path)
             .map_err(|error| error.to_string())
             .and_then(|fs| btrfs::filesystem_id(&fs).map_err(|error| error.to_string()))
@@ -257,32 +260,57 @@ impl Sampler {
         data.live =
             Some(Live { is_paused: false, is_auto_mounted: self.settings.is_auto_mounted, disk_map: DiskMap::new() });
 
-        for seed in &self.settings.seeds {
+        self.start_workers(main, &self.settings.seeds.clone())?;
+        self.start = Instant::now();
+        self.has_limits = true;
+        Ok(())
+    }
+
+    /// Starts one worker for each of `seeds`.
+    fn start_workers(&mut self, main: &Dataset<Main>, seeds: &[u32]) -> Result<(), String> {
+        for seed in seeds {
             let worker = env::current_exe().and_then(|program| {
                 let mut command = Command::new(program);
                 command.args(["--subprocess", "--seed", &seed.to_string()]);
-                command.args(main.physical.then_some("--physical")).arg("--").arg(fs_path);
+                command.args(main.physical.then_some("--physical")).arg("--").arg(OsStr::from_bytes(&main.fs_path));
                 Worker::start(&mut command)
             });
             self.workers.push(worker.map_err(|error| format!("Can't start a sampling process: {error}"))?);
         }
-        self.start = Instant::now();
-        self.has_limits = true;
         Ok(())
+    }
+
+    /// Replaces the workers by new ones, if the main dataset isn't an import. This forgets samples
+    /// that weren't received yet, and what the workers knew about the filesystem.
+    pub fn replace_workers(&mut self, data: &Datasets) -> Result<(), String> {
+        let Some(live) = &data.live else {
+            return Ok(());
+        };
+        self.stop();
+        let seeds: Vec<_> = self.settings.seeds.iter().map(|_| self.settings.random.next_u32()).collect();
+        self.start_workers(&data.main, &seeds)?;
+        if live.is_paused {
+            self.signal_workers(Signal::SIGSTOP).map_err(|error| format!("Can't pause a sampling process: {error}"))?;
+        }
+        Ok(())
+    }
+
+    fn signal_workers(&self, signal: Signal) -> nix::Result<()> {
+        self.workers.iter().try_for_each(|worker| worker.signal(signal))
     }
 
     /// Stops to take samples if it does, and otherwise goes on. The main dataset can't be an import.
     pub fn toggle_pause(&mut self, data: &mut Datasets) -> io::Result<()> {
         let live = data.live.as_mut().expect("the main dataset is sampled");
         live.is_paused = !live.is_paused;
-        for worker in &self.workers {
-            worker.signal(if live.is_paused { Signal::SIGSTOP } else { Signal::SIGCONT })?;
-        }
+        self.signal_workers(if live.is_paused { Signal::SIGSTOP } else { Signal::SIGCONT })?;
         Ok(())
     }
 
     /// Kills the workers.
     pub fn stop(&mut self) {
+        // Otherwise they could stay until this program exits
+        self.killed.retain_mut(|process| !matches!(process.try_wait(), Ok(Some(_))));
         for mut worker in self.workers.drain(..) {
             // This only fails if it has already exited
             let _ = worker.process.kill();
@@ -475,7 +503,7 @@ mod tests {
     }
 
     fn no_limits() -> Settings {
-        Settings { seeds: vec![], max_samples: None, max_time: None, min_resolution: None, is_auto_mounted: false }
+        Settings { seeds: vec![], random: Random::new(0), max_samples: None, max_time: None, min_resolution: None, is_auto_mounted: false }
     }
 
     /// Receives until there are `count` samples, or a worker fails.

@@ -173,6 +173,7 @@ fn run(options: Options) -> Result<(), String> {
     };
     let mut sampler = Sampler::new(Settings {
         seeds: (0..workers).map(|_| random.next_u32()).collect(),
+        random,
         max_samples: options.max_samples,
         max_time: options.max_time,
         min_resolution: options.min_resolution,
