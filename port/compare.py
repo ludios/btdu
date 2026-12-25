@@ -8,15 +8,19 @@ Also lets each program read the .btdu file that the other one wrote. Prints the 
 comparisons it made. Exits with status 1 if anything differs.
 """
 import concurrent.futures
+import itertools
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 from btdufile import normal_form, read
 
 HERE = pathlib.Path(__file__).parent
+# The D program prints this whenever the baseline has samples of physical space, even if both files have
+WARNING = b"Warning: Physical mode mismatch between files"
 
 # IN: the file; BASE: another file for --compare; OUT: where to export to, compared by its extension
 COMMANDS = [
@@ -50,6 +54,40 @@ def normal_json(data):
     return json.dumps(result, sort_keys=True, indent=1).split("\n")
 
 
+def normal_tree(data):
+    """The text output, with rows of equal size in the same directory sorted by name. A row is
+    (depth, branch, sizes, label). The branch, which shows whether more rows follow, keeps its place. The D program
+    draws it wrong with --compare, where it counts rows that it doesn't print."""
+    header, rows = [], []
+    for line in data.decode("utf-8", "surrogateescape").removesuffix("\n").split("\n"):
+        line = re.sub(r"^ +[+-][0-9.]+   B ", " +0.0   B ", line)  # rounding, if the filesystem is huge
+        width = re.match(r"( ?~? *[+-]?[0-9.]+ [ A-Z]{0,2}B   )*", line).end()
+        found = re.compile("((?:│   |    )*)([├└])── ").match(line, width)
+        if found:
+            branch = "" if line[1] in "+-" else found[2]
+            rows.append([len(found[1]) // 4, branch, line[:width], line[found.end():]])
+        elif rows:  # a name with a line break
+            rows[-1][3] += "\n" + line
+        else:
+            header.append(line)
+
+    def size(row):
+        """Returns: what decides the order of a row, without the sign of a change."""
+        first_column = row[2][:12] or row[3].rpartition(" (~")[2]
+        return first_column.replace("-", "+")
+
+    def children(rows):
+        """Returns: the normal form of the rows in one directory."""
+        starts = [i for i, row in enumerate(rows) if row[0] == rows[0][0]] + [len(rows)]
+        items = [(rows[a], children(rows[a + 1:b])) for a, b in zip(starts, starts[1:])]
+        branches = [row[1] for row, below in items]
+        items = [item for key, group in itertools.groupby(items, lambda item: size(item[0]))
+                 for item in sorted(group, key=lambda item: item[0][3])]
+        return [line for branch, (row, below) in zip(branches, items) for line in [(row[0], branch, *row[2:]), *below]]
+
+    return header + children(rows)
+
+
 def normal_file(name, data):
     """Returns: the file as a list of lines to compare."""
     if name.endswith(".json"):
@@ -59,6 +97,8 @@ def normal_file(name, data):
         # The order of groups is the order of the import
         return [f"{key}: {value}" for key, value in content.items() if key != "groups"] + \
             [f"group: {group}" for group in content["groups"]]
+    if name.endswith(".txt"):
+        return normal_tree(data)
     return data.split(b"\n")
 
 
@@ -71,8 +111,9 @@ def run(program, command, files, directory):
     p = subprocess.run([program, "--headless", "--import", *args], capture_output=True, env=env, timeout=60)
     result = {
         "status": [p.returncode],
-        "stderr": p.stderr.replace(str(directory).encode(), b"DIR").split(b"\n"),
-        "stdout": normal_json(p.stdout) if "--export-format=json" in command and p.returncode == 0 else p.stdout.split(b"\n"),
+        "stderr": [line for line in p.stderr.replace(str(directory).encode(), b"DIR").split(b"\n") if line != WARNING],
+        "stdout": normal_json(p.stdout) if "--export-format=json" in command and p.returncode == 0
+                  else p.stdout.split(b"\n") if "--du" in command else normal_tree(p.stdout),
     }
     for path in sorted(pathlib.Path(directory).iterdir()):
         result[path.name] = normal_file(path.name, path.read_bytes())
@@ -96,12 +137,29 @@ def difference(a, b):
 
 
 def job(programs, files, command):
+    """Compares one command. Both programs must succeed.
+
+    Args:
+        programs: the paths of the two programs.
+        files: what stands for IN and BASE in `command`, and the block size for du.
+        command: an item of COMMANDS.
+    Returns: a description of the first difference, or None.
+    """
+    try:
+        return compare_command(programs, files, command)
+    except (ValueError, subprocess.TimeoutExpired) as e:
+        return f"{type(e).__name__}: {e}"
+
+
+def compare_command(programs, files, command):
     with tempfile.TemporaryDirectory(prefix="btdu-compare.") as d:
         results = []
         for i, program in enumerate(programs):
             directory = pathlib.Path(d, str(i))
             directory.mkdir()
             results.append(run(program, command, files, directory))
+            if results[i]["status"] != [0]:
+                return f"{program} failed: {results[i]}"
         found = difference(*results)
         if found is None and any(arg.startswith("--export=OUT.btdu") for arg in command) and "OUT.btdu" in results[0]:
             # Let each program read what the other one wrote

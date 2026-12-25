@@ -70,6 +70,11 @@ If a decision is missing, choose what the D program does, and add the question t
 - The order of `seenAs`, and of the paths in a group.
 - The last digit of a size that is exactly halfway between two printed values, and the sector (`sampleIndexToSector`) of a few extreme positions, both caused by 80-bit `real`. The positions themselves must be the same.
 - The order of rows with equal sizes in the text output, where D's sort is unstable. Break ties by name.
+- With `--compare`, the text output draws `└──` before the last row of a directory. D counts items that only the baseline has, but doesn't print them.
+- The warning about physical space compares the two files. D warns whenever the baseline has physical samples.
+- The wording of errors about files. A damaged `.btdu` file, or one with a name that no file can have, is always an error, and never uses much memory; D can crash, or allocate as much as a wrong number says.
+- An export to a file in the `human` or `du` format makes an empty file if there are no samples.
+- `.btdu` exports keep the ids of subvolumes that contain one with a lower id. D writes -1 for them.
 - The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay. All of them are checked before anything else happens: D notices a wrong `--min-resolution` only when it knows the size of the filesystem, and an unknown extension after `--export` only at the end.
 - Sizes and durations in options are plain decimal numbers (D also takes hexadecimal ones, `inf`, exponents, and negative parts of a duration). A size is rounded to whole bytes, and an error if it is 2^64 or more. A duration is rounded to nanoseconds, where D rounds each part down to 100 ns.
 - Switches don't take a value (D accepts `--headless=false`).
@@ -90,7 +95,7 @@ Add to this list before you accept another difference.
 | 2 | Crate, options, packages | `main.d` (options) | done, except the VM test, which needs step 7 |
 | 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | done |
 | 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | done |
-| 5 | Files and text output | `binexp.d`, `impexp.d` | |
+| 5 | Files and text output | `binexp.d`, `impexp.d` | done, except the large export |
 | 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | |
 | 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | |
 | 8 | Deletion | `ui/deletion.d` | |
@@ -175,7 +180,6 @@ All that the tricky areas note lists and that still exist, one commit each, with
 | `unicode-width` | columns of a character |
 | `hashbrown` | hash set of group ids (`HashTable`) |
 | `rand_mt` | the same random numbers as D |
-| `memmap2` | reading `.btdu` files |
 
 Writing JSON takes our own string writer, because names aren't always UTF-8.
 
