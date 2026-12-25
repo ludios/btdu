@@ -4,9 +4,15 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    # Rust's standard library for the targets of the static builds
+    fenix = {
+      url = "github:nix-community/fenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.rust-analyzer-src.follows = "";
+    };
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs = { self, nixpkgs, flake-utils, fenix }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
@@ -339,13 +345,70 @@
           }
         );
 
+        # ============================================================
+        # The port to Rust
+        # ============================================================
+
+        rustCommon = {
+          pname = "btdu-rs";
+          version = btduCommon.version;
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ];
+          };
+          meta = btduCommon.meta;
+        };
+
+        # Also runs the unit tests
+        btduRust = pkgs.rustPlatform.buildRustPackage (rustCommon // {
+          cargoLock.lockFile = ./Cargo.lock;
+          postInstall = ''
+            $out/bin/btdu --man > btdu.1
+            install -Dm644 btdu.1 -t $out/share/man/man1
+          '';
+        });
+
+        btduRustClippy = btduRust.overrideAttrs (old: {
+          pname = "btdu-rs-clippy";
+          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.clippy ];
+          buildPhase = "cargo clippy --offline --all-targets -- --deny warnings";
+          doCheck = false;
+          installPhase = "touch $out";
+          postInstall = "";
+        });
+
+        # Builds btdu for a target of Rust, linked statically with the musl that comes with Rust, so
+        # this doesn't need a C compiler for the target.
+        mkRustStatic = target:
+          let
+            toolchain = with fenix.packages.${system}; combine [
+              stable.cargo
+              stable.rustc
+              targets.${target}.stable.rust-std
+            ];
+          in pkgs.stdenv.mkDerivation (rustCommon // {
+            pname = "btdu-rs-${target}";
+            cargoDeps = pkgs.rustPlatform.importCargoLock { lockFile = ./Cargo.lock; };
+            nativeBuildInputs = [ toolchain pkgs.rustPlatform.cargoSetupHook ];
+            RUSTFLAGS = "-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static -C strip=symbols";
+            buildPhase = "cargo build --offline --release --target ${target}";
+            installPhase = "install -Dm755 target/${target}/release/btdu -t $out/bin";
+          });
+
+        rustStaticBuilds = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          btdu-rs-static-x86_64  = mkRustStatic "x86_64-unknown-linux-musl";
+          btdu-rs-static-aarch64 = mkRustStatic "aarch64-unknown-linux-musl";
+          btdu-rs-static-armv6l  = mkRustStatic "arm-unknown-linux-musleabihf";
+        };
+
       in
       {
         packages = {
           default = btdu;
           btdu = btdu;
           btdu-debug = btduDebug;
-        } // staticBuilds;
+          btdu-rs = btduRust;
+        } // staticBuilds // rustStaticBuilds;
 
         apps.default = {
           type = "app";
@@ -365,6 +428,7 @@
         # Uses btduDebug build with -debug=check for extra assertions
         checks = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           inherit unittests;
+          rust-clippy = btduRustClippy;
           integration = import ./ci/tests/nixos-test.nix {
             inherit (pkgs) lib;
             inherit pkgs;
