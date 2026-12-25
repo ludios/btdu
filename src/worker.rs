@@ -1,0 +1,322 @@
+//! A process that takes samples: it chooses random places, and asks btrfs who uses them.
+//!
+//! These are processes of their own because btrfs can take long to answer, and until then, nothing
+//! can stop the thread that asked, not even the end of its process.
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::{self, Seek, SeekFrom, Write};
+use std::os::fd::AsFd;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::time::Instant;
+
+use crate::btrfs::{self, Chunk, Device, DeviceExtent, Failure, TOP_LEVEL, chunk_flags};
+use crate::disk_map;
+use crate::protocol::{Message, Sample, Use};
+use crate::random::Random;
+use crate::samples::Offset;
+
+/// A part of the space that samples are chosen from.
+#[derive(Clone, Debug, PartialEq)]
+struct Zone {
+    /// The flags of the chunk, or 0 if this isn't part of one.
+    chunk_flags: u64,
+    /// The logical address of the chunk, or what this is instead. Also the device, and where on it
+    /// this starts, if the space is that of the devices.
+    start: Offset,
+    length: u64,
+    /// How many logical bytes the chunk has. This isn't `length` if a device has only a part of it.
+    chunk_length: u64,
+    /// How many bytes of the chunk go to one device before the next one gets some.
+    stripe_length: u64,
+}
+
+impl Zone {
+    /// The place that is `distance` bytes after the start.
+    fn place(&self, distance: u64) -> Offset {
+        let Offset { mut logical, device, mut physical } = self.start;
+        if self.chunk_length > 0 {
+            // This is only about right if there are several stripes. But the data is distributed
+            // uniformly, and the parity of RAID5 and RAID6 doesn't have a logical address anyway
+            let stripe = u128::from(distance / self.stripe_length);
+            let logical_stripe = stripe * u128::from(self.chunk_length) / u128::from(self.length);
+            logical += logical_stripe as u64 * self.stripe_length + distance % self.stripe_length;
+        }
+        if device != Offset::NONE.device {
+            physical += distance;
+        }
+        Offset { logical, device, physical }
+    }
+}
+
+/// The parts of the space that btrfs makes from the devices.
+fn logical_zones(chunks: &[Chunk]) -> Vec<Zone> {
+    let zone = |chunk: &Chunk| Zone {
+        chunk_flags: chunk.flags,
+        start: Offset { logical: chunk.logical, device: Offset::NONE.device, physical: 0 },
+        length: chunk.length,
+        chunk_length: chunk.length,
+        stripe_length: chunk.stripe_length,
+    };
+    chunks.iter().map(zone).collect()
+}
+
+/// The parts of a device, which has `size` bytes. `extents` are those parts that belong to chunks.
+fn device_zones(device: &Device, size: u64, extents: &[DeviceExtent], chunks: &[Chunk]) -> Result<Vec<Zone>, Failure> {
+    let mut zones: Vec<Zone> = Vec::new();
+    // Adds a zone that ends at `end`, and starts where the last one ended
+    let mut add = |end: u64, logical, chunk: Option<&Chunk>| {
+        let start = zones.last().map_or(0, |zone| zone.start.physical + zone.length);
+        let length = end.checked_sub(start).ok_or_else(|| Failure::new("Unordered extents"))?;
+        if length > 0 {
+            zones.push(Zone {
+                chunk_flags: chunk.map_or(0, |chunk| chunk.flags),
+                start: Offset { logical, device: device.id, physical: start },
+                length,
+                chunk_length: chunk.map_or(0, |chunk| chunk.length),
+                stripe_length: chunk.map_or(0, |chunk| chunk.stripe_length),
+            });
+        }
+        Ok(())
+    };
+    for extent in extents {
+        add(extent.offset, Offset::HOLE, None)?;
+        let chunk = chunks.iter().find(|chunk| chunk.logical == extent.chunk);
+        let chunk = chunk.ok_or_else(|| Failure::new("Chunk for extent not found"))?;
+        if !chunk.stripes.contains(&(device.id, extent.offset)) {
+            return Err(Failure::new("Stripe for extent not found in chunk"));
+        }
+        add(extent.offset + extent.length, chunk.logical, Some(chunk))?;
+    }
+    add(device.total_bytes, Offset::HOLE, None)?;
+    add(size.max(device.total_bytes), Offset::SLACK, None)?;
+    Ok(zones)
+}
+
+/// Lists the parts of the space: of all devices if `physical`, and otherwise of what btrfs makes
+/// from them.
+fn zones(fs: &File, physical: bool) -> Result<Vec<Zone>, Failure> {
+    let chunks = btrfs::chunks(fs)?;
+    if !physical {
+        return Ok(logical_zones(&chunks));
+    }
+    let mut zones = Vec::new();
+    for device in btrfs::devices(fs)? {
+        // If the device can't be opened, for example in a container, there is just no slack
+        let path = OsStr::from_bytes(&device.path);
+        let size = File::open(path).and_then(|mut file| file.seek(SeekFrom::End(0))).unwrap_or(0);
+        zones.extend(device_zones(&device, size, &btrfs::device_extents(fs, device.id)?, &chunks)?);
+    }
+    Ok(zones)
+}
+
+struct Worker<'a> {
+    fs: &'a File,
+    /// The path at which the top-level subvolume is mounted.
+    fs_path: &'a Path,
+    zones: Vec<Zone>,
+    /// Where each zone ends if they are put one after another.
+    ends: Vec<u64>,
+    /// The paths of the subvolumes that the receiver knows. None for one that doesn't have a path.
+    subvolumes: HashMap<u64, Option<Vec<u8>>>,
+    /// Encoded messages that weren't sent yet.
+    unsent: Vec<u8>,
+}
+
+impl Worker<'_> {
+    fn total_size(&self) -> u64 {
+        self.ends.last().copied().unwrap_or(0)
+    }
+
+    fn send(&mut self, message: Message) {
+        self.unsent.extend(message.encode());
+    }
+
+    /// Finds the path of a subvolume, or returns None if it doesn't have one. Tells the receiver
+    /// about it.
+    fn subvolume_path(&mut self, id: u64) -> Result<Option<Vec<u8>>, Failure> {
+        if let Some(known) = self.subvolumes.get(&id) {
+            return Ok(known.clone());
+        }
+        let place = btrfs::subvolume_place(self.fs, id)?;
+        let mut path = None;
+        if let Some(place) = &place {
+            path = self.subvolume_path(place.parent)?.map(|parent| [&parent, &b"/"[..], &place.path].concat());
+        } else if id == TOP_LEVEL {
+            path = Some(self.fs_path.as_os_str().as_bytes().to_vec());
+        }
+        self.send(Message::Subvolume { id, place });
+        self.subvolumes.insert(id, path.clone());
+        Ok(path)
+    }
+
+    /// Finds the paths of a file in a subvolume.
+    fn file_paths(subvolume_path: Option<Vec<u8>>, inode: u64) -> Result<Vec<Vec<u8>>, Failure> {
+        let path = subvolume_path.ok_or_else(|| Failure::new("Unresolvable root"))?;
+        let directory = File::open(OsStr::from_bytes(&path)).map_err(|error| Failure {
+            what: "open".to_string(),
+            errno: error.raw_os_error().unwrap_or(0),
+            path,
+        })?;
+        btrfs::paths(&directory, inode)
+    }
+
+    /// Finds the files that use the data at a logical address.
+    ///
+    /// Returns an error only if there may be more than those that it added to `uses`.
+    fn find_uses(&mut self, logical: u64, ignore_offset: bool, uses: &mut Vec<Use>) -> Result<(), Failure> {
+        for owner in btrfs::owners(self.fs, logical, ignore_offset)? {
+            let path = self.subvolume_path(owner.subvolume)?;
+            uses.push(Use { subvolume: owner.subvolume, paths: Self::file_paths(path, owner.inode) });
+        }
+        Ok(())
+    }
+
+    /// Finds out what is at a position, which is less than the total size.
+    fn sample(&mut self, position: u64) -> Sample {
+        let start = Instant::now();
+        let index = self.ends.partition_point(|&end| end <= position);
+        let zone = &self.zones[index];
+        let flags = zone.chunk_flags;
+        let offset = zone.place(position - (self.ends[index] - zone.length));
+
+        let mut uses = Vec::new();
+        let mut failure = None;
+        let mut ignores_offset = false;
+        if flags & chunk_flags::DATA != 0 {
+            failure = self.find_uses(offset.logical, false, &mut uses).err();
+            if uses.is_empty() && failure.is_none() {
+                ignores_offset = true;
+                failure = self.find_uses(offset.logical, true, &mut uses).err();
+            }
+        }
+        Sample {
+            chunk_flags: flags,
+            offset,
+            sector: disk_map::sector(position, self.total_size()),
+            ignores_offset,
+            uses,
+            failure,
+            duration: (start.elapsed().as_nanos() / 100) as u64,
+        }
+    }
+}
+
+/// Why the worker stops.
+enum Stop {
+    Failure(Failure),
+    /// The samples can't be sent.
+    Output(io::Error),
+}
+
+impl From<Failure> for Stop {
+    fn from(failure: Failure) -> Stop {
+        Stop::Failure(failure)
+    }
+}
+
+impl From<io::Error> for Stop {
+    fn from(error: io::Error) -> Stop {
+        Stop::Output(error)
+    }
+}
+
+/// Sends samples to `out` until that fails.
+fn send_samples(fs_path: &Path, physical: bool, seed: u32, out: &mut File) -> Result<(), Stop> {
+    let fs = File::open(fs_path).map_err(|error| Failure {
+        errno: error.raw_os_error().unwrap_or(0),
+        path: fs_path.as_os_str().as_bytes().to_vec(),
+        ..Failure::new("open")
+    })?;
+    let zones = zones(&fs, physical)?;
+    let mut end = 0;
+    let ends = zones.iter().map(|zone| {
+        end += zone.length;
+        end
+    });
+    let ends = ends.collect();
+    let mut worker = Worker { fs: &fs, fs_path, zones, ends, subvolumes: HashMap::new(), unsent: Vec::new() };
+    let total_size = worker.total_size();
+    if total_size == 0 {
+        return Err(Failure::new("The filesystem has no chunks").into());
+    }
+
+    worker.send(Message::Start { total_size });
+    let mut random = Random::new(seed);
+    loop {
+        out.write_all(&worker.unsent)?;
+        worker.unsent.clear();
+        let sample = worker.sample(random.below(total_size));
+        worker.send(Message::Sample(sample));
+    }
+}
+
+/// Sends samples to standard output until nobody reads them any more.
+///
+/// `fs_path` is the path at which the top-level subvolume is mounted. If `physical`, the samples
+/// are chosen from the space of all devices, and otherwise from what btrfs makes from them. The
+/// same `seed` chooses the same places as long as the chunks stay the same.
+pub fn run(fs_path: &Path, physical: bool, seed: u32) -> io::Result<()> {
+    // Rust's own standard output would write parts of messages at a time
+    let mut out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    let result = match send_samples(fs_path, physical, seed, &mut out) {
+        Err(Stop::Failure(failure)) => out.write_all(&Message::Failed(failure.to_string()).encode()),
+        Err(Stop::Output(error))    => Err(error),
+        Ok(())                      => Ok(()),
+    };
+    // The process that started this one has exited
+    result.or_else(|error| if error.kind() == io::ErrorKind::BrokenPipe { Ok(()) } else { Err(error) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STRIPE: u64 = 1 << 16;
+
+    fn chunk(logical: u64, length: u64, flags: u64, stripes: &[(u64, u64)]) -> Chunk {
+        Chunk { logical, length, flags, stripe_length: STRIPE, stripes: stripes.to_vec() }
+    }
+
+    #[test]
+    fn logical_places_are_in_chunks() {
+        let zones = logical_zones(&[chunk(1 << 30, STRIPE * 10, chunk_flags::DATA, &[(1, 0), (2, 0)])]);
+        assert_eq!((zones.len(), zones[0].length), (1, STRIPE * 10));
+        let distance = STRIPE * 7 + 123;
+        assert_eq!(zones[0].place(distance), Offset { logical: (1 << 30) + distance, device: u64::MAX, physical: 0 });
+    }
+
+    #[test]
+    fn devices_have_holes_and_slack() {
+        let device = Device { id: 2, total_bytes: STRIPE * 20, path: Vec::new() };
+        let raid0  = chunk(1 << 30, STRIPE * 8, chunk_flags::DATA, &[(1, STRIPE), (2, STRIPE)]);
+        let single = chunk(1 << 40, STRIPE * 3, chunk_flags::METADATA, &[(2, STRIPE * 5)]);
+        let extents = [
+            DeviceExtent { offset: STRIPE,     length: STRIPE * 4, chunk: raid0.logical },
+            DeviceExtent { offset: STRIPE * 5, length: STRIPE * 3, chunk: single.logical },
+        ];
+        let chunks = [raid0, single];
+        let zones = device_zones(&device, STRIPE * 21, &extents, &chunks).unwrap();
+        let parts: Vec<_> =
+            zones.iter().map(|zone| (zone.start.logical, zone.start.physical / STRIPE, zone.length / STRIPE)).collect();
+        assert_eq!(parts, [
+            (Offset::HOLE, 0, 1), (1 << 30, 1, 4), (1 << 40, 5, 3), (Offset::HOLE, 8, 12), (Offset::SLACK, 20, 1),
+        ]);
+        assert_eq!(zones[0].place(5), Offset { logical: Offset::HOLE, device: 2, physical: 5 });
+        // Every second stripe of the chunk is on this device
+        let place = Offset { logical: (1 << 30) + STRIPE * 6 + 7, device: 2, physical: STRIPE * 4 + 7 };
+        assert_eq!(zones[1].place(STRIPE * 3 + 7), place);
+        let place = Offset { logical: (1 << 40) + STRIPE * 2, device: 2, physical: STRIPE * 7 };
+        assert_eq!(zones[2].place(STRIPE * 2), place);
+
+        // The size of the device can be unknown
+        assert_eq!(device_zones(&device, 0, &extents, &chunks).unwrap(), zones[..4]);
+
+        let error = |extents: &[DeviceExtent], chunks: &[Chunk]| device_zones(&device, 0, extents, chunks).unwrap_err().what;
+        assert_eq!(error(&extents, &chunks[..1]), "Chunk for extent not found");
+        assert_eq!(error(&[DeviceExtent { offset: 0, ..extents[0].clone() }], &chunks), "Stripe for extent not found in chunk");
+        assert_eq!(error(&[extents[1].clone(), extents[0].clone()], &chunks), "Unordered extents");
+    }
+}

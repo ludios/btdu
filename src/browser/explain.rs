@@ -1,6 +1,6 @@
 //! Explains what special items are. The texts have markup for `Wand::write_markup`.
 
-use nix::errno::Errno;
+use crate::btrfs::error_name;
 
 /// What the explanations of ENOENT from BTRFS_IOC_INO_PATHS have in common.
 ///
@@ -156,14 +156,6 @@ fn explain_special(name: &str, is_open: bool) -> Option<String> {
         }
     };
     Some(text.to_string())
-}
-
-/// The name of an error, for example `ENOENT`.
-fn error_name(number: i32) -> String {
-    match Errno::from_raw(number) {
-        Errno::UnknownErrno => number.to_string(),
-        error               => format!("{error:?}"),
-    }
 }
 
 /// Finds the number and the message of the error that a directory below `<ERROR>` is named after,

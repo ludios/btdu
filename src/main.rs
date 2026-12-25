@@ -7,6 +7,7 @@ mod abbreviate;
 mod arena;
 mod binary;
 mod browser;
+mod btrfs;
 mod comparison;
 mod dataset;
 mod disk_map;
@@ -19,6 +20,7 @@ mod options;
 mod paths;
 #[cfg(test)]
 mod probe;
+mod protocol;
 mod random;
 mod rules;
 mod samples;
@@ -26,6 +28,7 @@ mod terminal;
 mod text;
 mod units;
 mod wand;
+mod worker;
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
@@ -94,6 +97,9 @@ fn import_baseline(path: &Path, main: &Dataset<dataset::Main>) -> Result<Dataset
 fn run(options: Options) -> Result<(), String> {
     if options.man {
         return options::write_man_page(&mut io::stdout()).map_err(|error| error.to_string());
+    }
+    if options.subprocess {
+        return worker::run(Path::new(&options.path), options.physical, options.seed).map_err(|error| error.to_string());
     }
     let export_options = options.export()?;
     if !options.import {
