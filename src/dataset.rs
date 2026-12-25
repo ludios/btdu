@@ -521,6 +521,23 @@ impl<D> Dataset<D> {
         &self.group_paths[group.path_range()]
     }
 
+    /// How many groups have a file, and how many samples they have in total. Without --expert, only
+    /// the groups that it represents count.
+    pub fn groups_and_samples_at(&self, node: TreeNodeId<D>) -> (usize, u64) {
+        self.groups_at(node).fold((0, 0), |(count, samples), (group, _)| (count + 1, samples + group.data.samples))
+    }
+
+    /// Estimates the part of the data that belongs to a group that was already found, from 0 to 1.
+    ///
+    /// This is the [Good–Turing estimate](https://en.wikipedia.org/wiki/Good%E2%80%93Turing_frequency_estimation).
+    pub fn coverage(&self) -> f64 {
+        let samples = self.total_samples();
+        if samples == 0 {
+            return 0.0;
+        }
+        1.0 - self.single_sample_groups as f64 / samples as f64
+    }
+
     pub fn group_count(&self) -> usize {
         self.groups.len()
     }

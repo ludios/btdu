@@ -4,7 +4,7 @@ use std::env;
 use std::io::{self, Write};
 
 use crate::comparison::{Datasets, Item};
-use crate::dataset::{Dataset, TreeNodeId};
+use crate::dataset::{Dataset, Totals, TreeNodeId};
 use crate::names::print_name;
 use crate::samples::SampleType;
 use crate::units::{human_size, human_size_aligned, human_size_difference_aligned};
@@ -58,6 +58,11 @@ pub fn write_du<D>(data: &Dataset<D>, block_size: u64, out: &mut impl Write) -> 
     write_node(out, data, data.tree.root(), &mut data.fs_path.clone(), &size)
 }
 
+/// The metric that this format shows.
+fn represented(totals: &Totals) -> f64 {
+    totals.get(SampleType::Represented).samples as f64
+}
+
 /// Writes a tree of the largest items: those that have at least 1% of all samples.
 ///
 /// If there is a baseline, it shows by how much each of them grew or shrank instead of its size.
@@ -77,7 +82,7 @@ pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
             let totals = main.totals(node);
             let size = |kind| main.size(totals.get(kind).samples as f64);
             if self.data.baseline.is_some() {
-                let change = self.data.size_change(item, SampleType::Represented);
+                let change = self.data.size_change(item, represented);
                 write!(self.out, " {}   {branch}", human_size_difference_aligned(change))?;
                 self.out.write_all(label)?;
             } else if main.expert {
@@ -110,7 +115,7 @@ pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
                 let samples = self.data.main.totals(node).get(SampleType::Represented).samples;
                 let mut order = samples as f64;
                 if self.data.baseline.is_some() {
-                    order = self.data.size_change(item, SampleType::Represented).abs();
+                    order = self.data.size_change(item, represented).abs();
                 }
                 if samples >= self.threshold {
                     children.push((order, item));
