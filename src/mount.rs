@@ -20,27 +20,27 @@ use crate::json::print_uuid;
 #[derive(Clone, Debug, PartialEq)]
 struct Mount {
     id: Vec<u8>,
+    /// The number of the filesystem.
+    filesystem: Vec<u8>,
+    /// The directory of the filesystem that is mounted. On btrfs, this starts in the top-level
+    /// subvolume.
+    root: PathBuf,
+    path: PathBuf,
     /// The device, or for some filesystems, something else.
     source: OsString,
-    path: PathBuf,
-    /// Separated by commas.
-    options: String,
 }
 
 impl Mount {
     fn parse(line: &[u8]) -> Option<Mount> {
         let mut fields = line.split(|&byte| byte == b' ').map(unescape);
         let id = fields.next()?;
-        let path = PathBuf::from(OsString::from_vec(fields.nth(3)?));
+        let filesystem = fields.nth(1)?;
+        let root = PathBuf::from(OsString::from_vec(fields.next()?));
+        let path = PathBuf::from(OsString::from_vec(fields.next()?));
         // The number of the fields before the hyphen isn't fixed. After it is the type
         fields.find(|field| field == b"-")?;
         let source = OsString::from_vec(fields.nth(1)?);
-        Some(Mount { id, source, path, options: String::from_utf8_lossy(&fields.next()?).into_owned() })
-    }
-
-    /// The value of an option such as `subvol=/`.
-    fn option(&self, name: &str) -> Option<&str> {
-        self.options.split(',').find_map(|option| option.strip_prefix(name)?.strip_prefix('='))
+        Some(Mount { id, filesystem, root, path, source })
     }
 }
 
@@ -71,6 +71,11 @@ fn find_mount<'a>(mounts: &'a [Mount], file: &File) -> Option<&'a Mount> {
     let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd())).ok()?;
     let id = info.lines().find_map(|line| line.strip_prefix("mnt_id:"))?.trim();
     mounts.iter().find(|mount| mount.id == id.as_bytes())
+}
+
+/// Finds where the top-level subvolume of a mounted btrfs filesystem is, if it is mounted too.
+fn find_top_level_mount<'a>(mounts: &'a [Mount], mount: &Mount) -> Option<&'a Mount> {
+    mounts.iter().find(|other| other.filesystem == mount.filesystem && other.root == Path::new("/"))
 }
 
 /// Writes a command so that a shell understands it.
@@ -108,7 +113,7 @@ enum Target {
 
 /// Finds out what is at a path. Fails with a message for the user if that isn't on btrfs, or not
 /// the root of a subvolume.
-fn examine(path: &Path, mounts: &[Mount]) -> Result<Target, String> {
+fn examine(path: &Path) -> Result<Target, String> {
     let metadata = path.metadata().map_err(|error| format!("Can't open '{}': {error}", path.display()))?;
     if metadata.file_type().is_block_device() {
         return Ok(Target::Device);
@@ -123,12 +128,17 @@ fn examine(path: &Path, mounts: &[Mount]) -> Result<Target, String> {
         Some(TOP_LEVEL) => Ok(Target::TopLevel(file)),
         Some(_)         => Ok(Target::Subvolume(file)),
         None => {
-            let root = find_mount(mounts, &file).map_or(Path::new("/"), |mount| &mount.path);
-            Err(format!(
-                "{} is not the root of a btrfs subvolume - please specify the path to the subvolume root\nE.g.: {}",
+            let mut message = format!(
+                "{} is not the root of a btrfs subvolume - please specify the path to the subvolume root",
                 path.display(),
-                print_btdu(&[root.as_os_str()]),
-            ))
+            );
+            let mounts = mounts();
+            let mount = find_mount(&mounts, &file).map(|mount| find_top_level_mount(&mounts, mount).unwrap_or(mount));
+            // A directory can be mounted by itself too
+            if let Some(mount) = mount.filter(|mount| mount.path != path) {
+                message += &format!("\nE.g.: {}", print_btdu(&[mount.path.as_os_str()]));
+            }
+            Err(message)
         }
     }
 }
@@ -166,8 +176,7 @@ fn is_in_fstab(content: &[u8], path: &Path) -> bool {
 /// `mount` the one of `mounts` that it is in.
 fn explain_subvolume(path: &Path, mount: &Mount, mounts: &[Mount]) -> String {
     let shown_path = path.display();
-    let subvolume = mount.option("subvol").unwrap_or_default();
-    if matches!(subvolume, "" | "/") || mount.option("subvolid") == Some("5") {
+    if let Some(top_level) = find_top_level_mount(mounts, mount) {
         return format!(
             "The specified path is not the top-level subvolume of its btrfs filesystem.\n\n\
              > WHAT WENT WRONG:\n\n  \
@@ -182,10 +191,11 @@ fn explain_subvolume(path: &Path, mount: &Mount, mounts: &[Mount]) -> String {
              The top-level subvolume of this filesystem is already mounted at\n  \
              \"{}\". Run btdu there instead:\n\n     \
              sudo {}",
-            mount.path.display(),
-            print_btdu(&[mount.path.as_os_str()]),
+            top_level.path.display(),
+            print_btdu(&[top_level.path.as_os_str()]),
         );
     }
+    let subvolume = mount.root.display().to_string();
 
     let mut text = "The specified path is not mounted from the btrfs top-level subvolume.\n\n\
                     > WHAT WENT WRONG:\n\n"
@@ -211,7 +221,7 @@ fn explain_subvolume(path: &Path, mount: &Mount, mounts: &[Mount]) -> String {
         "  Your system was configured to mount a subvolume rather than the\n  \
          top-level filesystem. This is common for systems using btrfs snapshots.\n"
     };
-    if is_in_fstab(&fs::read("/etc/fstab").unwrap_or_default(), path) {
+    if is_in_fstab(&fs::read("/etc/fstab").unwrap_or_default(), &mount.path) {
         text += "  This configuration is set in /etc/fstab.\n";
     }
 
@@ -275,8 +285,10 @@ fn mount_top_level(device: &OsStr) -> Result<PathBuf, String> {
 /// isn't there, this mounts it if `auto_mount`, and otherwise fails with an explanation. Returns
 /// its path, and whether it was mounted here.
 pub fn find_top_level(path: &Path, auto_mount: bool) -> Result<(PathBuf, bool), String> {
+    let target = examine(path)?;
+    // Looking at the path can mount something there, so this comes after that
     let mounts = mounts();
-    let (device, explanation) = match examine(path, &mounts)? {
+    let (device, explanation) = match target {
         Target::TopLevel(_) => return Ok((path.to_path_buf(), false)),
         Target::Device      => (path.as_os_str(), explain_device(path, &mounts)),
         Target::Subvolume(directory) => {
@@ -299,7 +311,7 @@ pub fn find_top_level(path: &Path, auto_mount: bool) -> Result<(PathBuf, bool), 
 /// This is for a filesystem that btdu knows from before, for example from an import: another one
 /// could be mounted there now, or none.
 pub fn open_top_level(path: &Path, expected_id: [u8; 16]) -> Result<File, String> {
-    let file = match examine(path, &mounts())? {
+    let file = match examine(path)? {
         Target::TopLevel(file) => file,
         Target::Device         => return Err(format!("{} is a block device, not a mounted filesystem", path.display())),
         Target::Subvolume(_)   => {
@@ -334,11 +346,16 @@ mod tests {
             "",
             "one two",
         ]);
-        assert_eq!(mounts.len(), 2);
-        assert_eq!([&mounts[0].id[..], &mounts[1].id], [b"36", b"40"]);
-        assert_eq!((mounts[0].source.to_str(), mounts[0].path.to_str()), (Some("/dev/sda1"), Some(r"/mnt/a b\")));
-        assert_eq!([mounts[0].option("subvol"), mounts[0].option("subvolid"), mounts[0].option("rw")], [Some("/@home"), Some("256"), None]);
-        assert_eq!((mounts[1].source.to_str(), &mounts[1].options[..]), (Some(r"C:\x"), r"rw,aname=drvfs;path=C:\;uid=1000"));
+        let mount = |id: &str, filesystem: &str, root: &str, path: &str, source: &str| Mount {
+            id:         id.into(),
+            filesystem: filesystem.into(),
+            root:       root.into(),
+            path:       path.into(),
+            source:     source.into(),
+        };
+        let expected =
+            [mount("36", "0:32", "/@home", r"/mnt/a b\", "/dev/sda1"), mount("40", "0:50", "/", "/mnt/c", r"C:\x")];
+        assert_eq!(mounts, expected);
         assert_eq!(unescape(br"\040\377\400\04"), b" \xff\\400\\04");
     }
 
@@ -366,17 +383,23 @@ mod tests {
     }
 
     #[test]
-    fn the_explanation_depends_on_the_mount() {
-        let explain = |options: &str| {
-            let mounts = parse(&[&format!("36 1 0:32 / / rw - btrfs /dev/x {options}")]);
-            explain_subvolume(Path::new("/"), &mounts[0], &mounts)
+    fn the_explanation_depends_on_the_mounts() {
+        let explain = |lines: &[&str]| {
+            let mounts = parse(lines);
+            explain_subvolume(Path::new("/home"), &mounts[0], &mounts)
         };
-        let nested = explain("rw,subvolid=5,subvol=/");
-        assert!(nested.contains("is located inside a nested") && nested.contains("already mounted at\n  \"/\""), "{nested}");
-        let at = explain("rw,subvolid=256,subvol=/@");
+        let is_mounted = |text: &str| text.contains("already mounted at\n  \"/top\"") && text.contains(" /top");
+        let nested = explain(&["1 0 0:1 / /top rw - btrfs /dev/x rw"]);
+        assert!(is_mounted(&nested), "{nested}");
+        let elsewhere = ["1 0 0:1 /@home /home rw - btrfs /dev/x rw", "2 0 0:2 / / rw - ext4 /dev/y rw"];
+        let at = explain(&elsewhere);
         assert!(at.contains("the common \"@\" subvolume layout") && at.contains("such as @, @home"), "{at}");
-        assert!(at.contains("from the \"/@\" subvolume (subvol=/@)") && at.contains("-o subvol=/ /dev/x "), "{at}");
-        let other = explain("rw,subvolid=256,subvol=/root");
+        assert!(at.contains("from the \"/@home\" subvolume (subvol=/@home)"), "{at}");
+        assert!(at.contains("-o subvol=/ /dev/x "), "{at}");
+        let others = ["3 0 0:1 /dir /a rw - btrfs /dev/x rw", "4 0 0:1 / /top rw - btrfs /dev/x rw"];
+        let both = explain(&[elsewhere, others].concat());
+        assert!(is_mounted(&both), "{both}");
+        let other = explain(&["1 0 0:1 /root / rw - btrfs /dev/x rw"]);
         assert!(other.contains("configured to mount a subvolume") && !other.contains("@home"), "{other}");
     }
 
