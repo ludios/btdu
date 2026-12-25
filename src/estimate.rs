@@ -87,7 +87,7 @@ pub fn describe_undiscovered(
     let describe = |qualifier| {
         let count = missing.ceil();
         let noun = if count == 1.0 { "item" } else { "items" };
-        Some(format!("and {qualifier}{count} more {noun}"))
+        (count > 0.0).then(|| format!("and {qualifier}{count} more {noun}"))
     };
     if found >= 20 && (with_1 < 10.0 || with_1 / (found as f64) < 0.05 || missing < 5.0) {
         return describe("about ");
@@ -149,6 +149,7 @@ mod tests {
         assert_eq!(describe(&[(5, 1), (5, 2)], 0.9), Some("and roughly at least 3 more items".to_string()));
         assert_eq!(describe(&[(5, 1), (4, 2)], 0.9), likely);
         assert_eq!(describe(&[(2, 1), (30, 9)], 0.9), Some("and about 1 more item".to_string()));
+        assert_eq!(describe(&[(1, 1), (30, 9)], 0.9), None);
         assert_eq!(describe(&[(200, 1), (200, 2), (50, 9)], 0.9), Some("and roughly 100 more items".to_string()));
         assert_eq!(describe(&[(1000, 1), (900, 2)], 0.9), Some("and ~556 more items".to_string()));
         assert_eq!(describe(&[(50, 1), (10, 2), (90, 3)], 0.9), likely);
