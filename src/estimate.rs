@@ -56,8 +56,8 @@ pub fn describe_undiscovered(
     let mut found = 0;
     for samples in samples.filter(|&samples| samples > 0) {
         found += 1;
-        if let Some(count) = with.get_mut(samples as usize - 1) {
-            *count += 1.0;
+        if let 1..=4 = samples {
+            with[samples as usize - 1] += 1.0;
         }
     }
     let [with_1, with_2, with_3, with_4] = with;
