@@ -97,9 +97,11 @@ fn wait(mut deletion: Deletion, mut answer: impl FnMut(&str) -> bool) -> Outcome
         }
         deletion.look();
         if deletion.is_asking() {
-            let is_yes = answer(&text(&deletion.seen().path));
-            deletion.answer(is_yes);
+            let question = deletion.seen().clone();
+            deletion.answer(answer(&text(&question.path)));
             assert!(!deletion.is_asking(), "the user hasn't seen the next question yet");
+            deletion.look();
+            assert!(!deletion.is_asking() || deletion.seen() != &question, "this one is already answered");
         }
         thread::sleep(Duration::from_millis(1));
     }

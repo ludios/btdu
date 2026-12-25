@@ -180,7 +180,6 @@ impl Deleter {
         if self.answers.recv() != Ok(true) {
             return Err(STOPPED.to_string());
         }
-        self.set_step(Step::Subvolume);
         Ok(())
     }
 
@@ -304,8 +303,10 @@ impl Deletion {
     /// Says whether to delete the subvolume that the question is about. If not, everything stops.
     pub fn answer(&mut self, is_yes: bool) {
         assert!(self.is_asking(), "there isn't a question");
-        // The next answer must be about another question, which the user has seen
+        // The next answer must be about another question, which the user has seen. So this can't wait
+        // until the thread goes on
         self.seen.step = Step::Subvolume;
+        self.shared.status.lock().unwrap().step = Step::Subvolume;
         self.send(is_yes);
     }
 
