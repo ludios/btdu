@@ -391,7 +391,8 @@ def test_interactive_sampling():
     start_interface(f"--import {path}", program="setpriv --reuid=nobody --clear-groups btdu")
     wait_for_text("[IMPORT]")
     press("R")
-    wait_for_text("Cannot start live sampling: ")
+    screen = wait_for_text("Cannot start live sampling: ")
+    assert "[IMPORT]" in screen and shown_samples(screen) == 10, f"The imported samples are gone:\n{screen}"
     start_interface(f"--import {path}")
     wait_for_text("[IMPORT]")
     press("R")
@@ -1339,6 +1340,21 @@ def test_raid0_striping():
 
     # In RAID0, physical ≈ logical (striping doesn't duplicate data)
     print(f"  ✓ RAID0 striping verified: {samples} samples, {total_size/1024/1024:.1f}MB (data striped across 2 devices)")
+
+    # A place on a device must be assigned to the logical address that btrfs has there
+    machine.succeed("for i in $(seq 20); do dd if=/dev/urandom of=/mnt/raid0/$i bs=1M count=10; done; sync")
+    run_btdu("--headless --physical --export=/tmp/raid0.json --max-samples=5000 /mnt/raid0")
+    data = get_node(verify_json_export("/tmp/raid0.json")["root"], [RAID0, DATA])
+    offsets = [offset for i in range(1, 21) for offset in get_node(data, [str(i)])["data"]["represented"]["offsets"]]
+    devices = set()
+    for offset in offsets:
+        status, places = machine.execute(f"btrfs-map-logical -l {offset['logical']} -b 1 /dev/vdb")
+        # It doesn't find every extent, or the name of the second device
+        if status == 0:
+            assert f"physical {offset['physical']} device" in places, f"{offset} is wrong: {places}"
+            assert ("device /dev/vdb" in places) == (offset["devID"] == 1), f"{offset} is wrong: {places}"
+            devices.add(offset["devID"])
+    assert len(devices) == 2, f"only checked {devices}"
 
     # Cleanup
     machine.succeed("umount /mnt/raid0")
