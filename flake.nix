@@ -49,6 +49,9 @@
           pname = "btdu-checked";
           CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS = "true";
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS = "true";
+          # For the names of the functions and the lines in a backtrace
+          CARGO_PROFILE_RELEASE_DEBUG = "line-tables-only";
+          dontStrip = true;
         };
 
         clippy = btdu.overrideAttrs (old: {

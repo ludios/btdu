@@ -9,6 +9,7 @@ testers.nixosTest {
 
     # Install btdu
     environment.systemPackages = [ btdu pkgs.tmux ];
+    environment.variables.RUST_BACKTRACE = "1";
 
     # Create virtual disks for btrfs and ext4 testing
     virtualisation = {
