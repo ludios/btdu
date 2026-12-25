@@ -554,70 +554,64 @@ auto toFilesystemPath(BrowserPath* path)
 		.stringifiable;
 }
 
-/// Evict a path from all its sharing groups using un-ingest/edit/re-ingest.
-/// This modifies sharing groups in-place to remove this path, redistributing
-/// samples to remaining paths or to a <DELETED> node if the group becomes empty.
+/// Remove deleted paths from all sharing groups using un-ingest/edit/re-ingest.
+/// This modifies sharing groups in-place, redistributing samples to remaining paths
+/// or to a <DELETED> node if a group becomes empty.
+/// All groups are checked, because not every path has a node which links to its groups
+/// (see populateOrUnpopulateBrowserPathsFromSharingGroup). If a deleted path stayed in
+/// a group, it would come back to the tree on becoming the representative.
+/// The deleted nodes must be marked as deleted, but still be in the tree.
 /// Params:
-///   path      = The path to evict. It and all other nodes being deleted must be
-///               marked as deleted, but still be in the tree.
 ///   obeyMarks = Whether the deletion is of everything with a positive mark.
-void evictPathFromSharingGroups(BrowserPath* path, bool obeyMarks)
+void evictDeletedPaths(bool obeyMarks)
 {
-	import std.traits : EnumMembers;
-
-	if (path.firstSharingGroup is null)
-		return;  // Directory node - children already handled
-
-	// Process each sharing group that contains this path
-	for (auto group = path.firstSharingGroup; group !is null; )
+	bool isDeleted(ref SharingGroup group, size_t i)
 	{
-		// Find ALL occurrences of this path (may appear multiple times if same extent used multiple times)
-		auto ourIndex = group.findIndex(path);
-		assert(ourIndex != size_t.max, "Could not find path in sharing group");
-		if (ourIndex == size_t.max)
-			break;
+		auto node = group.pathData[i].path;
+		// Undiscovered files were deleted along with the directory they are in.
+		if (!node)
+			node = group.root.findNearest(&group.paths[i]);
+		return node.deleted || (obeyMarks && node.getEffectiveMark());
+	}
 
-		// Save next pointer before modifying group (use the first occurrence's next pointer)
-		auto nextGroup = group.pathData[ourIndex].next;
-
-		// 1. Un-ingest: Remove this group's sample contribution
-		unpopulateBrowserPathsFromSharingGroup(
-			group,
-			false,  // needsLinking = false
-			group.data.samples,
-			group.data.offsets[],
-			group.data.duration
-		);
-
-		// 2. Unhash: Remove from the sharingGroups global HashMap before modifying paths
-		sharingGroups.remove(SharingGroup.Paths(group));
-
-		// 3. In-place delete ALL occurrences of this path.
-		// In expert mode, keep the other deleted paths for now: their nodes need them
-		// to find their next group, and will be evicted too.
-		// In non-expert mode, only this path has a node, so delete all deleted paths:
-		// if one became the representative, it would be added back to the tree.
-		bool shouldDelete(size_t i)
-		{
-			if (expert)
-				return group.pathData[i].path is path;
-			// Undiscovered files were deleted along with the directory they are in.
-			auto nearest = group.root.findNearest(&group.paths[i]);
-			return nearest.deleted || (obeyMarks && nearest.getEffectiveMark());
-		}
+	foreach (ref group; sharingGroupAllocator[])
+	{
 		size_t numKept = 0;
-		foreach (i; 0 .. group.paths.length)
-			if (!shouldDelete(i))
+		while (numKept < group.paths.length && !isDeleted(group, numKept))
+			numKept++;
+		if (numKept == group.paths.length)
+			continue;
+
+		// Tombstones (see below) have no samples to move, and aren't in the HashMap.
+		// Still edit their paths, because rebuilding and exporting include them.
+		auto isTombstone = group.data.samples == 0;
+
+		if (!isTombstone)
+		{
+			// 1. Un-ingest: Remove this group's sample contribution
+			unpopulateBrowserPathsFromSharingGroup(
+				&group,
+				false,  // needsLinking = false
+				group.data.samples,
+				group.data.offsets[],
+				group.data.duration
+			);
+
+			// 2. Unhash: Remove from the sharingGroups global HashMap before modifying paths
+			sharingGroups.remove(SharingGroup.Paths(&group));
+		}
+
+		// 3. In-place delete all deleted paths
+		foreach (i; numKept + 1 .. group.paths.length)
+			if (!isDeleted(group, i))
 			{
 				group.paths[numKept] = group.paths[i];
 				group.pathData[numKept] = group.pathData[i];
 				numKept++;
 			}
-		assert(numKept < group.paths.length, "Evicted path is still in the sharing group");
 		group.paths = group.paths[0 .. numKept];
 
-		// 4. Handle empty group or recalculate representative
-		bool needsLinking = false;
+		// 4. Handle empty group
 		if (group.paths.length == 0)
 		{
 			// The group is now empty.
@@ -625,35 +619,20 @@ void evictPathFromSharingGroups(BrowserPath* path, bool obeyMarks)
 			// Follow the same pattern as other special nodes (see subproc.d).
 			group.paths = group.paths.ptr[0 .. 1];  // Reuse array memory
 			group.paths[0] = GlobalPath(null, subPathRoot.appendName("\0DELETED"));
-			group.pathData[0].path = null;  // Will be created by Phase 1 of re-ingestion
-			group.pathData[0].next = null;
-			group.representativeIndex = 0;
-			needsLinking = true;  // New path needs to be linked and created
+			group.pathData[0] = SharingGroup.PathData.init;  // Will be set by re-ingestion
 		}
-		else
-		{
-			// Recalculate representative
-			group.representativeIndex = selectRepresentativeIndex(group.paths);
+		group.representativeIndex = selectRepresentativeIndex(group.paths);
 
-			// In non-expert mode, only the representative has a path pointer set.
-			// If the new representative doesn't have one, re-ingestion will create it.
-			// Note: when the representative changes, the group remains linked in the
-			// old representative's firstSharingGroup chain (we don't unlink it because
-			// that would require traversing the singly-linked list). This is harmless:
-			// sampleMultiplier() returns 0 for the old representative since it checks
-			// group.pathData[group.representativeIndex].path, which no longer matches.
-			// Similar to tombstones, it's dead weight in the chain but not incorrect.
-			if (!expert && group.pathData[group.representativeIndex].path is null)
-				needsLinking = true;
-		}
+		if (isTombstone)
+			continue;
 
 		// 5. Check for merge with existing group
-		auto existingGroupPtr = SharingGroup.Paths(group) in sharingGroups;
+		auto existingGroupPtr = SharingGroup.Paths(&group) in sharingGroups;
 		if (existingGroupPtr)
 		{
 			// Merge into existing group (including offsets based on lastSeen)
 			auto existingGroup = existingGroupPtr.group;
-			existingGroup.mergeFrom(group);
+			existingGroup.mergeFrom(&group);
 			// Re-ingest existing group with additional samples
 			populateBrowserPathsFromSharingGroup(
 				existingGroup,
@@ -676,27 +655,19 @@ void evictPathFromSharingGroups(BrowserPath* path, bool obeyMarks)
 		else
 		{
 			// 6. Rehash and re-ingest
-			sharingGroups.insert(SharingGroup.Paths(group));
-			// Need linking if we created a new representative path that isn't in any chain yet
+			sharingGroups.insert(SharingGroup.Paths(&group));
+			// If the representative has a node, then the group is already linked to it.
+			// Otherwise (<DELETED>, or a new representative in non-expert mode),
+			// re-ingestion needs to create the node and link the group.
+			auto needsLinking = group.pathData[group.representativeIndex].path is null;
 			populateBrowserPathsFromSharingGroup(
-				group,
+				&group,
 				needsLinking,
 				group.data.samples,
 				group.data.offsets[],
 				group.data.duration
 			);
 		}
-
-		group = nextGroup;
-	}
-
-	// After processing all sharing groups, this node should have zero samples
-	// because each group's un-ingest removed its contribution.
-	debug
-	{
-		static foreach (sampleType; EnumMembers!SampleType)
-			assert(path.getSamples(sampleType) == 0,
-				"Node still has samples after eviction");
 	}
 }
 
@@ -988,7 +959,7 @@ bool processRebuildStep()
 			// Recalculate which path is the representative under current rules
 			auto representativeIndex = selectRepresentativeIndex(group.paths);
 			// In non-expert mode, only the representative has a path pointer set.
-			// The old representative won't be linked to this group, and could be deleted.
+			// The old representative won't be linked to this group.
 			if (!expert && representativeIndex != group.representativeIndex)
 				group.pathData[group.representativeIndex].path = null;
 			group.representativeIndex = representativeIndex;

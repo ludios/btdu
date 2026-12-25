@@ -645,6 +645,15 @@ version (unittest)
 		group.data.add(1, (&offset)[0 .. 1], 7);
 	}
 
+	/// Change the prefer/ignore rules, as the P and I keys do.
+	private void setTestRules(PathRule[] rules)
+	{
+		pathRules = rules;
+		startRebuild();
+		while (processRebuildStep())
+		{}
+	}
+
 	/// Check that the represented samples of every directory in a tree are the sum of its children's.
 	/// Params:
 	///   node = The root of the tree.
@@ -679,12 +688,12 @@ unittest
 	import std.array : array;
 
 	/// Params:
-	///   name     = Describes the case; must be unique.
-	///   groups   = The paths of each sharing group.
-	///   items    = The paths to delete, in this order.
-	///   excluded = If set, delete using marks, with a negative mark on this path.
-	///   expected = The represented samples of each leaf that has any after the deletion.
-	static void test(string name, string[][] groups, string[] items, string excluded, ulong[string] expected)
+	///   name      = Describes the case; must be unique.
+	///   groups    = The paths of each sharing group.
+	///   deletions = The paths which each deletion deletes together.
+	///   excluded  = If set, delete using marks, with a negative mark on this path.
+	///   expected  = The represented samples of each leaf that has any after the deletions.
+	static void test(string name, string[][] groups, string[][] deletions, string excluded, ulong[string] expected)
 	{
 		foreach (testExpert; [false, true])
 		{
@@ -694,17 +703,23 @@ unittest
 			foreach (group; groups)
 				addTestGroup(root, group);
 
-			auto nodes = items.map!(item => root.appendPath!true(item)).array;
-			if (excluded)
+			foreach (items; deletions)
 			{
-				foreach (node; nodes)
-					node.setMark(true);
-				root.appendPath!true(excluded).setMark(false);
+				auto nodes = items.map!(item => root.appendPath!true(item)).array;
+				if (excluded)
+				{
+					foreach (node; nodes)
+						node.setMark(true);
+					root.appendPath!true(excluded).setMark(false);
+				}
+				BrowserPath.remove(nodes, !!excluded);
 			}
-			BrowserPath.remove(nodes, !!excluded);
 
 			auto leaves = getTestLeaves(root);
 			assert(leaves == expected, format!"%s, expert=%s: %s"(name, expert, leaves));
+			setTestRules(null);
+			leaves = getTestLeaves(root);
+			assert(leaves == expected, format!"%s, expert=%s, after rebuild: %s"(name, expert, leaves));
 			root.setMark(false);
 		}
 		resetSamplingState();
@@ -713,41 +728,45 @@ unittest
 
 	test("copy elsewhere",
 		[["other"], ["d/x", "e/yy"]],
-		["d"], null,
+		[["d"]], null,
 		["other": 1, "e/yy": 1]);
 	test("copy in the same directory",
 		[["other"], ["d/x", "d/yy"]],
-		["d"], null,
+		[["d"]], null,
 		["other": 1, "\0DELETED": 1]);
 	test("copy in the same file",
 		[["other"], ["x", "x"]],
-		["x"], null,
+		[["x"]], null,
 		["other": 1, "\0DELETED": 1]);
 	test("copy in another deleted item",
 		[["other"], ["e/z"], ["d/x", "e/yy"]],
-		["e", "d"], null,
+		[["e", "d"]], null,
 		["other": 1, "\0DELETED": 2]);
+	test("copy in an earlier deletion",
+		[["other"], ["e/z"], ["d/x", "e/yy"]],
+		[["e"], ["d"]], null,
+		["other": 1, "\0DELETED": 2]);
+	test("groups which become equal",
+		[["other"], ["d/z"], ["a", "d/x"], ["a", "d/yy"]],
+		[["d"]], null,
+		["other": 1, "a": 2, "\0DELETED": 1]);
+	test("groups which became equal in an earlier deletion",
+		[["other"], ["d/z"], ["a", "d/x"], ["a", "d/yy"]],
+		[["d"], ["a"]], null,
+		["other": 1, "\0DELETED": 3]);
 	test("undiscovered copy in a partly kept directory",
 		[["other"], ["d/kept/z"], ["d/x", "d/new/yy"]],
-		["d"], "d/kept",
+		[["d"]], "d/kept",
 		["other": 1, "d/kept/z": 1, "\0DELETED": 1]);
 	test("undiscovered copy in an excluded directory",
 		[["other"], ["d/kept/z"], ["d/x", "d/kept/yy"]],
-		["d"], "d/kept",
+		[["d"]], "d/kept",
 		["other": 1, "d/kept/z": 1, "d/kept/yy": 1]);
 }
 
 // Deletion works after a rule change has moved samples to another copy
 unittest
 {
-	static void rebuild(PathRule[] rules)
-	{
-		pathRules = rules;
-		startRebuild();
-		while (processRebuildStep())
-		{}
-	}
-
 	auto preferB = [PathRule(PathRule.Type.prefer, parsePathPattern("/fs/b", "/fs"))];
 	foreach (testExpert; [false, true])
 		foreach (deleted; ["a", "b"])
@@ -758,14 +777,14 @@ unittest
 			addTestGroup(root, ["other"]);
 			addTestGroup(root, ["a/x", "b/yy"]);
 			assert(getTestLeaves(root) == ["other": 1UL, "a/x": 1]);
-			rebuild(preferB);
+			setTestRules(preferB);
 			assert(getTestLeaves(root) == ["other": 1UL, "b/yy": 1]);
 
 			BrowserPath.remove([root.appendPath!true(deleted)], false);
 			auto remaining = deleted == "a" ? "b/yy" : "a/x";
 			assert(getTestLeaves(root) == ["other": 1UL, remaining: 1]);
-			rebuild(null);
-			getTestLeaves(root); // checks the totals
+			setTestRules(null);
+			assert(getTestLeaves(root) == ["other": 1UL, remaining: 1]);
 		}
 
 	resetSamplingState();

@@ -1386,9 +1386,8 @@ struct BrowserPath
 
 		// Rebalance the hierarchy's statistics by updating and moving sample data as needed.
 		// This uses the tree to tell which paths were deleted, so don't change the tree yet.
-		import btdu.state : evictPathFromSharingGroups;
-		foreach (node; nodes)
-			evictPathFromSharingGroups(node, obeyMarks);
+		import btdu.state : evictDeletedPaths;
+		evictDeletedPaths(obeyMarks);
 
 		foreach (node; nodes)
 			node.unlink();
