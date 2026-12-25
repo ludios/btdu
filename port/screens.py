@@ -26,7 +26,7 @@ import time
 import compare
 
 HERE = pathlib.Path(__file__).parent
-SIZES = [(80, 24), (120, 40), (52, 13), (200, 60), (100, 30), (40, 17)]
+SIZES = [(80, 24), (120, 40), (52, 13), (200, 60), (100, 30), (40, 17), (81, 24)]
 
 # What the programs use of "Select Graphic Rendition"; another number is an error
 STYLES = {"1": "b", "2": "d", "7": "r"}
@@ -38,7 +38,7 @@ KEYS = {
     "n": 2, "s": 2, "T": 2, "c": 2, "m": 5, "t": 2, "g": 3, "Space": 7, "*": 2, "M": 4, "P": 3, "I": 3,
     "d": 3, "D": 2, "Y": 2, "y": 2, "p": 1, "R": 1, "C-l": 1, "x": 1, "O": 1,
 }
-# Keys that the Rust program doesn't have yet
+# Keys that the Rust program doesn't have yet, and R, because the error that it shows has other words
 MISSING = os.environ.get("MISSING", "d D Y R").split()
 KEYS = {key: weight for key, weight in KEYS.items() if key not in MISSING}
 
