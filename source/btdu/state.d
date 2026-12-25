@@ -986,7 +986,12 @@ bool processRebuildStep()
 			SharingGroup* group = &state.rebuildState.range.front();
 
 			// Recalculate which path is the representative under current rules
-			group.representativeIndex = selectRepresentativeIndex(group.paths);
+			auto representativeIndex = selectRepresentativeIndex(group.paths);
+			// In non-expert mode, only the representative has a path pointer set.
+			// The old representative won't be linked to this group, and could be deleted.
+			if (!expert && representativeIndex != group.representativeIndex)
+				group.pathData[group.representativeIndex].path = null;
+			group.representativeIndex = representativeIndex;
 
 			// Repopulate BrowserPath tree from this group's stored data
 			// During rebuild, aggregateData already exists (just zeroed by reset),

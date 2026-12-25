@@ -737,6 +737,41 @@ unittest
 		["other": 1, "d/kept/z": 1, "d/kept/yy": 1]);
 }
 
+// Deletion works after a rule change has moved samples to another copy
+unittest
+{
+	static void rebuild(PathRule[] rules)
+	{
+		pathRules = rules;
+		startRebuild();
+		while (processRebuildStep())
+		{}
+	}
+
+	auto preferB = [PathRule(PathRule.Type.prefer, parsePathPattern("/fs/b", "/fs"))];
+	foreach (testExpert; [false, true])
+		foreach (deleted; ["a", "b"])
+		{
+			resetSamplingState();
+			expert = testExpert;
+			auto root = browserRootPtr.appendName(format!"\0rules, delete %s, expert=%s"(deleted, expert));
+			addTestGroup(root, ["other"]);
+			addTestGroup(root, ["a/x", "b/yy"]);
+			assert(getTestLeaves(root) == ["other": 1UL, "a/x": 1]);
+			rebuild(preferB);
+			assert(getTestLeaves(root) == ["other": 1UL, "b/yy": 1]);
+
+			BrowserPath.remove([root.appendPath!true(deleted)], false);
+			auto remaining = deleted == "a" ? "b/yy" : "a/x";
+			assert(getTestLeaves(root) == ["other": 1UL, remaining: 1]);
+			rebuild(null);
+			getTestLeaves(root); // checks the totals
+		}
+
+	resetSamplingState();
+	expert = false;
+}
+
 unittest
 {
 	import core.sys.posix.sys.wait : WIFSIGNALED, WTERMSIG, waitpid;
