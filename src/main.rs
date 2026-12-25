@@ -9,6 +9,7 @@ mod binary;
 mod comparison;
 mod dataset;
 mod disk_map;
+mod estimate;
 mod json;
 mod names;
 mod options;

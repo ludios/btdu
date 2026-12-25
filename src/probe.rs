@@ -6,6 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use crate::abbreviate::abbreviate;
+use crate::estimate::describe_undiscovered;
 use crate::paths::{GlobalPath, Paths};
 use crate::random::Random;
 use crate::rules::{PathRule, RuleKind, normalize};
@@ -107,6 +108,12 @@ fn run(fields: &[&str]) -> String {
             let mut random = Random::new(seed);
             let positions: Vec<_> = (0..5).map(|_| random.below(number(2)).to_string()).collect();
             format!("{seed},{}", positions.join(","))
+        }
+        "undiscovered" => {
+            let counts = fields[1].split(',').map(|count| count.parse::<usize>().unwrap());
+            let samples: Vec<_> = (0..).zip(counts).flat_map(|(samples, count)| vec![samples; count]).collect();
+            let coverage = 1.0 - number(2) as f64 / number(3) as f64;
+            describe_undiscovered(samples.iter().copied(), samples.iter().sum(), coverage).unwrap_or_default()
         }
         kind => panic!("unknown kind {kind}"),
     }

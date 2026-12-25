@@ -156,6 +156,11 @@ def inputs():
         total = rng.choice([number(), 2**60 + 1, 2**63 + 1, 2**51, 2**51 - 1, 10**12])
         yield ["sector", total, rng.choice([0, total - 1, rng.randrange(total)])], None
         yield ["positions", rng.getrandbits(32), total], None
+        # How many items have 0, 1, 2, ... samples
+        most = rng.choice([3, 30, 100, 100, 1000]) if rng.random() < 0.3 else 30
+        with_samples = [rng.choice([0, rng.randint(0, 3), rng.randint(0, most), rng.randint(0, most)]) for _ in range(6)] + [0] * rng.choice([0, 0, 50, 95]) + [rng.randint(0, 9)]
+        total = rng.randint(1, 100)
+        yield ["undiscovered", ",".join(map(str, with_samples)), rng.randint(0, total), total], None
 
 
 out.mkdir(parents=True, exist_ok=True)

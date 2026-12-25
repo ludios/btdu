@@ -17,6 +17,7 @@ import ae.utils.time.parsedur : parseDuration;
 import btdu.common;
 import btdu.paths;
 import btdu.state;
+static import btdu.ui.browser;
 import btdu.ui.pathabbrev;
 
 string unhex(const(char)[] s)
@@ -98,6 +99,22 @@ string run(string[] a)
 			auto seed = random.uniform!uint;
 			rndGen = Random(seed);
 			return seed.to!string ~ "," ~ iota(5).map!(_ => uniform(0, a[2].to!ulong).to!string).join(",");
+		case "undiscovered":
+			auto directory = new BrowserPath;
+			directory.forceAggregateData();
+			int items;
+			foreach (samples, count; a[1].splitter(",").map!(to!size_t).array)
+				foreach (_; 0 .. count)
+				{
+					auto item = directory.appendName(format!"%d"(items++));
+					item.forceAggregateData();
+					item.addSamples(SampleType.represented, samples, null, 0);
+				}
+			browserRoot.forceAggregateData();
+			browserRoot.resetNodeSamples(SampleType.represented);
+			browserRoot.addSamples(SampleType.represented, a[3].to!ulong, null, 0);
+			numSingleSampleGroups = a[2].to!size_t;
+			return __traits(getMember, btdu.ui.browser, "estimateUndiscoveredStr")(directory); // it is private
 		default:
 			throw new Exception("Unknown kind");
 	}
