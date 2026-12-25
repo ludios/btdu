@@ -383,26 +383,34 @@ def test_interactive_sampling():
     wait_for_text("BTDUEXIT:0")
 
 
-def delete_from_import(export_path, path, expected):
-    """Delete an item while viewing an import, using the keyboard.
+def select_item(path):
+    """Go to an item in the interface.
 
     Args:
-        export_path: The export to view
-        path: The displayed names of the nodes to descend through, ending with the item to delete
-        expected: Text to wait for after confirming the deletion
+        path: The displayed names of the nodes to descend through, ending with the item
     """
-    start_interface(f"--import {export_path}")
-    wait_for_text("[IMPORT]")
+    for _ in range(8):
+        press("Left")
     for i, name in enumerate(path):
         if i > 0:
             press("Right")
+        press("Home")
         wait_for_text(f"Selected: {name} ", key="Down")
+
+
+def delete_item(path, expected):
+    """Delete an item in the interface.
+
+    Args:
+        path: As for select_item
+        expected: Text to wait for after confirming the deletion, or instead of being asked to
+    """
+    select_item(path)
     press("d")
-    wait_for_text("Confirm deletion")
-    press("Y")
-    wait_for_text(expected)
-    press("q")
-    wait_for_text("BTDUEXIT:0")
+    screen = wait_for_screen("a question", lambda screen: "Confirm deletion" in screen or expected in screen)
+    if "Confirm deletion" in screen:
+        press("Y")
+        wait_for_text(expected)
 
 
 def test_deletion_from_import():
@@ -412,7 +420,14 @@ def test_deletion_from_import():
     export_path = "/tmp/deletion.btdu"
     run_btdu(f"--headless --export={export_path} --export-format=binary --max-samples=5000 /mnt/btrfs", timeout=120)
 
-    delete_from_import(export_path, ["<SINGLE>", "<DATA>", "dir1"], "Deleted dir1.")
+    def delete_from_import(expected):
+        start_interface(f"--import {export_path}")
+        wait_for_text("[IMPORT]")
+        delete_item(["<SINGLE>", "<DATA>", "dir1"], expected)
+        press("q")
+        wait_for_text("BTDUEXIT:0")
+
+    delete_from_import("Deleted dir1.")
     machine.succeed("test ! -e /mnt/btrfs/dir1")
     machine.succeed("test -e /mnt/btrfs/dir2/file3.dat")
 
@@ -420,8 +435,82 @@ def test_deletion_from_import():
     cleanup_btrfs()
     setup_btrfs_basic()
     create_test_files()
-    delete_from_import(export_path, ["<SINGLE>", "<DATA>", "dir1"], "Cannot delete: ")
+    delete_from_import("Cannot delete: ")
     machine.succeed("test -e /mnt/btrfs/dir1/file1.dat")
+
+
+def test_deletion_while_sampling():
+    """Delete subvolumes, marked items, and directories that contain something else than files."""
+    def exists(path):
+        return machine.execute(f"test -e /mnt/btrfs/{path}")[0] == 0
+
+    setup_btrfs_basic()
+    machine.succeed("btrfs subvolume create /mnt/btrfs/subvolume",
+                    "mkdir /mnt/btrfs/directory /mnt/btrfs/marked /mnt/btrfs/subvolume/directory",
+                    "btrfs subvolume create /mnt/btrfs/subvolume/directory/nested")
+    for path in ("directory/file", "marked/file", "marked/kept", "subvolume/file", "subvolume/directory/file",
+                 "subvolume/directory/nested/file"):
+        machine.succeed(f"dd if=/dev/urandom of=/mnt/btrfs/{path} bs=1M count=5")
+    machine.succeed("btrfs subvolume snapshot /mnt/btrfs/subvolume /mnt/btrfs/snapshot",
+                    "mkdir /mnt/btrfs/directory/mounted",
+                    "mount -t tmpfs tmpfs /mnt/btrfs/directory/mounted",
+                    "touch /mnt/btrfs/directory/mounted/file",
+                    "sync")
+    export_path = "/tmp/deletion-while-sampling.json"
+    start_interface(f"--expert --max-samples=5000 --export={export_path} /mnt/btrfs")
+    wait_for_text("[PAUSED]")
+    data = ["<SINGLE>", "<DATA>"]
+
+    # The snapshot has an empty directory where the subvolume has another one
+    delete_item([*data, "snapshot", "directory"], "Deleted directory.")
+    assert exists("snapshot/file") and not exists("snapshot/directory")
+
+    # A subvolume with another one in it, and an answer that isn't yes
+    question = "Confirm subvolume deletion"
+    delete_item([*data, "subvolume"], question)
+    press("Y")
+    wait_for_text("It contains other subvolumes")
+    press("q")
+    delete_item([*data, "subvolume", "directory"], question)
+    press("n")
+    wait_for_text("Stopped by the user")
+    press("q")
+    assert exists("subvolume/file") and exists("subvolume/directory/nested/file")
+    delete_item([*data, "subvolume", "directory", "nested"], question)
+    press("Y")
+    wait_for_text("Deleted nested.")
+    assert exists("subvolume/directory") and not exists("subvolume/directory/nested")
+    delete_item([*data, "subvolume"], question)
+    press("Y")
+    wait_for_text("Deleted subvolume.")
+    assert not exists("subvolume")
+
+    # Another filesystem
+    delete_item([*data, "directory"], "another filesystem is mounted there")
+    press("q")
+    assert exists("directory/mounted/file")
+
+    # Marked items, with an exception
+    select_item([*data, "marked"])
+    press("Space")
+    select_item([*data, "marked", "kept"])
+    press("Space")
+    press("D")
+    wait_for_text("- except /mnt/btrfs/marked/kept")
+    press("Y")
+    wait_for_text("Deleted 1 item.")
+    assert exists("marked/kept") and not exists("marked/file")
+
+    # New sampling processes go on
+    press("p")
+    wait_for_screen("more samples", lambda screen: int(re.search(r"Samples: (\d+)", screen)[1]) > 10000)
+    # First from the list of marks
+    wait_for_text("BTDUEXIT:0", key="q")
+    exported_data = verify_json_export(export_path)
+    for path in ("directory/file", "marked/file", "marked/kept", "subvolume", "snapshot/file", "snapshot/directory"):
+        node = get_node(exported_data["root"], [SINGLE, DATA, *path.split("/")])
+        assert exists(path) == (node is not None), f"{path} is in the export: {node}"
+    machine.succeed("umount /mnt/btrfs/directory/mounted")
 
 
 def test_binary_expert_mode():
@@ -1947,6 +2036,7 @@ def execute_all_tests():
         test_interactive_import,
         test_interactive_sampling,
         test_deletion_from_import,
+        test_deletion_while_sampling,
         test_binary_expert_mode,
         test_binary_physical_mode,
         test_binary_round_trip_accuracy,

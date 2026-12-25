@@ -434,12 +434,13 @@
             inherit (pkgs) lib;
             inherit pkgs;
             btdu = btduDebug;
+            # The D program asks other questions, and fails where a snapshot doesn't have a nested subvolume
+            skippedTests = [ "test_deletion_while_sampling" ];
           };
           rust-integration = import ./ci/tests/nixos-test.nix {
             inherit (pkgs) lib;
             inherit pkgs;
             btdu = btduRust;
-            skippedTests = [ "test_deletion_from_import" ];
           };
         };
       }
