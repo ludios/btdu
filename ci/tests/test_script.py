@@ -1955,8 +1955,12 @@ def test_many_hard_links():
                     "dd if=/dev/urandom of=/mnt/btrfs/subvolume/file bs=1M count=20",
                     f"""cd /mnt/btrfs/subvolume && for i in $(seq 100); do
                         mkdir $i && ln file $i/{name} && ln file {name}$i || exit
-                    done""",
-                    "sync")
+                    done""")
+    # The kernel can't tell the path of this directory
+    directory = "/".join([name] * 15)
+    machine.succeed(f"""mkdir /mnt/btrfs/subvolume/deep && cd /mnt/btrfs/subvolume/deep &&
+                        mkdir -p {directory} && cd {directory} && mkdir -p {directory} && cd {directory} &&
+                        ln /mnt/btrfs/subvolume/file link && sync""")
     run_btdu("--expert --headless --export-seen-as --export=/tmp/links.json --max-samples=1000 /mnt/btrfs")
     node = get_node(verify_json_export("/tmp/links.json")["root"], [SINGLE, DATA, "subvolume", "file"])
     expected = ["file"] + [path for i in range(1, 101) for path in (f"{i}/{name}", f"{name}{i}")]

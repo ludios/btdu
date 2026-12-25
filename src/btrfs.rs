@@ -2,6 +2,7 @@
 //!
 //! The structures are those of `linux/btrfs.h` and `linux/btrfs_tree.h`.
 
+use std::collections::HashMap;
 use std::ffi::CStr;
 use std::fs::File;
 use std::mem::offset_of;
@@ -234,6 +235,7 @@ impl ListBuffer {
         self.lengths()[1] > 0
     }
 
+    /// How many items of the list are there, and how many the kernel left out.
     fn lengths(&self) -> [u32; 2] {
         let bytes = self.words[1].to_ne_bytes();
         let (lengths, _) = bytes.as_chunks();
@@ -506,12 +508,16 @@ pub fn owners(fs: &File, logical: u64, ignore_offset: bool) -> Result<Vec<Owner>
     Ok(owners.iter().map(|&[inode, _, subvolume]| Owner { inode, subvolume }).collect())
 }
 
-/// Takes bytes from the start of `item`.
+/// Takes the first `count` bytes from `item`, which then starts after them. It is an error if there
+/// aren't as many.
 fn take<'a>(item: &mut &'a [u8], count: usize) -> Result<&'a [u8]> {
     item.split_off(..count).ok_or_else(|| Failure::new("an item is too short"))
 }
 
 /// Finds all paths of a file, even if there are many. This is slower than [`paths`].
+///
+/// Leaves out those in directories without a path, for example because they were deleted in the
+/// meantime. It is only an error if there isn't any other path.
 fn many_paths(subvolume: &File, inode: u64) -> Result<Vec<Vec<u8>>> {
     let mut names = Vec::new();
     // One item has the names in one directory. The other kind is for those that don't fit there
@@ -529,8 +535,19 @@ fn many_paths(subvolume: &File, inode: u64) -> Result<Vec<Vec<u8>>> {
         }
         Ok(())
     })?;
-    let path = |(directory, name): (u64, Vec<u8>)| Ok([lookup(subvolume, 0, directory)?.1, name].concat());
-    names.into_iter().map(path).collect()
+    let mut directories = HashMap::new();
+    let mut paths = Vec::new();
+    let mut result = Ok(());
+    for (directory, name) in names {
+        match directories.entry(directory).or_insert_with(|| lookup(subvolume, 0, directory)) {
+            Ok((_, directory)) => paths.push([&directory[..], &name].concat()),
+            Err(failure)       => result = Err(failure.clone()),
+        }
+    }
+    if paths.is_empty() {
+        result?;
+    }
+    Ok(paths)
 }
 
 /// Finds all paths of a file. `subvolume` is any directory in the subvolume that contains it, and
