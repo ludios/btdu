@@ -281,7 +281,8 @@ impl Sampler {
     }
 
     /// Replaces the workers by new ones, if the main dataset isn't an import. This forgets samples
-    /// that weren't received yet, and what the workers knew about the filesystem.
+    /// that weren't received yet, and what the workers knew about the filesystem. After an error,
+    /// the workers that did start go on.
     pub fn replace_workers(&mut self, data: &Datasets) -> Result<(), String> {
         if data.live.is_none() {
             return Ok(());

@@ -120,7 +120,10 @@ pub fn run(
         }
 
         if browser.finish_deletion(data) {
-            sampler.replace_workers(data)?;
+            if let Err(error) = sampler.replace_workers(data) {
+                // The user can still look at the samples and export them
+                browser.show_message(error);
+            }
             next_draw = Some(Instant::now());
         }
         if data.rebuild_progress().is_some() {
