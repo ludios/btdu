@@ -4,6 +4,7 @@ use crate::dataset::Dataset;
 use crate::dataset::tests::sample;
 use crate::deletion::tests::{Files, target};
 use crate::disk_map::{Category, DiskMap, SECTORS};
+use crate::path_set::PathSet;
 use crate::wand::tests::drawn;
 
 /// The interface with something to show.
@@ -352,6 +353,24 @@ n  │ Physical │ Logical
    │          │  • • •
  Samples: 5  Resolution: ~879.6 GB  Size metric: represented  Sharing…";
     assert_eq!(session.draw(70, 30), expected);
+}
+
+#[test]
+fn places_can_be_forgotten() {
+    let mut session = Session::new(&[("d/a", 1), ("d/b", 1), ("d/c", 3)], None);
+    let mut deleted = PathSet::default();
+    deleted.insert([&b"d"[..], b"c"]);
+    session.data.main.evict(&deleted, &[]);
+    session.browser.refresh(&session.data);
+    session.press("Down Right i");
+    let expected = "
+n  │ Physical │ Logical
+───┼──────────┼────────
+#1 │    -     │       ?
+#0 │    -     │       ?
+";
+    let screen = session.draw(70, 30);
+    assert!(screen.contains(expected), "{screen}");
 }
 
 /// Makes the main dataset one that is being sampled.

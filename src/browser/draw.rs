@@ -404,10 +404,13 @@ impl Browser {
                 wand.write(if column == 0 || (column == 1 && !has_physical) { "" } else { "• • •" });
                 return;
             }
-            let Offset { logical, device, physical } = totals.get(kind).offsets[PLACES - row];
+            let offset = totals.get(kind).offsets[PLACES - row];
+            let Offset { logical, device, physical } = offset;
             match column {
                 0 => wand.write(&format!("#{:digits$}", samples - row as u64)),
                 1 if !has_physical => wand.write("-"),
+                // A deletion can take out the latest samples, and older places aren't remembered
+                _ if offset == Offset::NONE => wand.write("?"),
                 1 => wand.write(&format!("{device}:{physical}")),
                 _ => match logical {
                     Offset::HOLE  => wand.write("<UNALLOCATED>"),
