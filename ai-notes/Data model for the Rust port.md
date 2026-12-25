@@ -47,7 +47,7 @@ A group stores the index of its representative path and the node of that path. W
 	1. For every group that has a deleted path, take its samples out of the totals and out of the group, and keep them aside.
 	2. Empty the link lists of the deleted nodes. They lead only to those groups.
 	3. For each of those groups: remove the deleted paths, choose another representative if it was among them, find or add the group in the set, link it if it isn't linked there, and put the samples back. Keep a representative that wasn't deleted: an import doesn't contain the `--prefer` and `--ignore` rules that chose it, so choosing again could move samples to another path.
-- **Rebuild:** drop all links, set the totals to 0, and link each group again. Skip this for a dataset from a JSON export, which has totals but no groups; D erases its numbers.
+- **Rebuild:** drop all links, set the totals to 0, and link each group again. Every dataset has groups, because the port doesn't import JSON.
 - **Restart:** replace the arenas of the groups, links, paths and `SubPath`s by new ones (`Vec::clear` would keep the memory), empty the link lists of the tree nodes, and set the totals to 0, including those of the marked items. The tree nodes, their ids, marks and names stay, so their long names must be stored apart from those of the `SubPath`s.
 
 A throwaway Rust program followed these rules for 20,000 random runs with 175,000 deletions, rebuilds under another rule, and restarts. The represented samples of every node, and the shared and exclusive samples of every leaf, always agreed with brute force, with and without `--expert`. It failed at once without step 2. It didn't cover offsets, durations or marks. Write such a test for the port too.

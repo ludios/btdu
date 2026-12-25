@@ -41,15 +41,15 @@ Where they disagree:
 
 ## btdu: how to compare the two programs
 
-Importing a saved export doesn't need root or btrfs. Build the D version once from a pinned commit, and run both programs over the same exports. Compare stdout, stderr and the exit status as well as the files. Real exports contain private file names, so commit only synthetic ones. What each command tests:
+Importing a saved export doesn't need root or btrfs. Build the D version once from a pinned commit, and run both programs over the same exports. Compare stdout, stderr and the exit status as well as the files. Real exports contain private file names, so commit only synthetic ones. The Rust program doesn't import JSON, so every input is a `.btdu` file. What each command tests:
 
-- `btdu --import --headless --export=OUT.json IN`: the tree and its sums. Add `--expert` for a `.btdu` input.
-- `btdu --import --headless --export=OUT.btdu IN.btdu`: the binary writer. A JSON import can't be exported as `.btdu`. Also let the D program read what Rust wrote; otherwise a writer and reader that share a mistake pass.
+- `btdu --import --headless --export=OUT.json IN`: the tree and its sums. Run it with and without `--expert`.
+- `btdu --import --headless --export=OUT.btdu IN.btdu`: the binary writer. Also let the D program read what Rust wrote; otherwise a writer and reader that share a mistake pass.
 - `btdu --import --headless [--compare=BASE] IN`, without `--export` or `--du`: the text output, the only headless one that shows differences from the baseline. `--export=OUT.txt` writes the same to a file. With `--export=OUT.json`, a port with broken differences passes.
 - `btdu --import --headless --compare=BASE.btdu --export=OUT.btdu IN.btdu`, with a file name that only `BASE.btdu` has: `OUT.btdu` must not contain that name. This command never lists a directory, so also check in a unit test that listing one with `--compare` doesn't change the JSON export. D fails both, and the port differs on purpose: see [Data model for the Rust port.md](Data%20model%20for%20the%20Rust%20port.md), which has all such differences in how data is stored.
-- `--export-seen-as`: only with a `.btdu` input that has shared extents, because a JSON import drops `seenAs`.
+- `--export-seen-as`: only with an input that has shared extents.
 - `--du`, also with `BTDU_BLOCK_SIZE=1`.
-- Old formats: a version 1 `.btdu` file, and JSON without `physical` and `fsid`.
+- The old format: a version 1 `.btdu` file.
 
 Live sampling can be compared too, in the VM: on a filesystem that nothing is writing to, `-j1 --seed=S --max-samples=N` should take the same samples in both programs, and only the durations should differ. (From reading the code; `test_binary_round_trip_accuracy` already compares the sample counts of two live runs. The "20-40%" variance in the comment in `test_seed_reproducibility` is out of date since 3190289d94d7, which made `--max-samples` exact.) [Tricky areas for a Rust port.md](Tricky%20areas%20for%20a%20Rust%20port.md) has the expected seeds and positions, and what to ignore when comparing exports. `ci/tests/test_script.py` can test the Rust version too, if `flake.nix` passes that to the VM instead of `btduDebug`; its seed test would pass even if `--seed` did nothing.
 
