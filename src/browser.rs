@@ -536,6 +536,10 @@ impl Browser {
             self.show_message("Nothing to delete.");
             return;
         };
+        if item.main().is_none() {
+            self.show_message("Cannot delete an item without samples");
+            return;
+        }
         let name = printed_name(data.name(item));
         match selected_target(data, item) {
             Some(target) => self.ask_to_delete(data, vec![target], false, format!("Deleted {name}.")),

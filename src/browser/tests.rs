@@ -427,6 +427,9 @@ fn some_items_cannot_be_deleted() {
     let mut session = Session::new(&[], None);
     session.press("d");
     assert_eq!(session.message(), "Nothing to delete.");
+    let mut session = Session::new(&[("b", 1)], Some(&[("a", 1)]));
+    session.press("Home d");
+    assert_eq!((session.state().as_str(), session.message()), ("/: >a b", "Cannot delete an item without samples"));
 }
 
 #[test]

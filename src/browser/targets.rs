@@ -36,8 +36,12 @@ pub fn marked_targets(data: &Dataset<Main>) -> Result<Vec<Target>, Vec<u8>> {
     for (node, is_marked) in data.marks() {
         let names = tree.path(node);
         let root = names.iter().rposition(|name| contains_files(name));
-        let Some(root) = root.filter(|_| !is_marked || deletable_path(&names).is_some()) else {
-            return Err(tree.name(node).to_vec());
+        let Some(root) = root.filter(|_| deletable_path(&names).is_some()) else {
+            if is_marked {
+                return Err(tree.name(node).to_vec());
+            }
+            // It isn't on the disk, so it doesn't have to stay there
+            continue;
         };
         roots.insert(names[..=root].to_vec());
         paths.insert(names[root + 1..].to_vec());
@@ -99,7 +103,7 @@ mod tests {
 
     /// Marks items in this order, and returns the targets: `path (exception exception)`.
     fn targets(marks: &[(&str, bool)]) -> Result<Vec<String>, String> {
-        const FILES: [&str; 5] = ["a/b/c/d", "a/b/e", "a/f", "a b/g", "\0NO_PATH"];
+        const FILES: [&str; 6] = ["a/b/c/d", "a/b/e", "a/f", "a b/g", "\0NO_PATH", "a/\0NO_PATH"];
         let mut data = Dataset::new();
         for root in ["\0SINGLE/\0DATA", "\0RAID1/\0DATA", "\0SINGLE/\0DATA/\0UNREACHABLE"] {
             for (number, file) in FILES.iter().enumerate() {
@@ -158,5 +162,8 @@ mod tests {
         assert_eq!(targets(&[("\0SINGLE/\0DATA", true), ("\0SINGLE/\0DATA/a", false)]), Err("\0DATA".to_string()));
         let no_path = "\0SINGLE/\0DATA/\0NO_PATH";
         assert_eq!(targets(&[("\0SINGLE/\0DATA/a", true), (no_path, true)]), Err("\0NO_PATH".to_string()));
+        // As an exception, it doesn't matter
+        let special = "\0SINGLE/\0DATA/a/\0NO_PATH";
+        assert_eq!(targets(&[("\0SINGLE/\0DATA/a", true), (special, false)]).unwrap(), ["a"]);
     }
 }
