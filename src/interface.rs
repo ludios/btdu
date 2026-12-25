@@ -131,8 +131,8 @@ pub fn run(
         } else if data.takes_samples() {
             sampler.receive(data, browser.rules())?;
         }
-        // The data can't be exported while the tree is rebuilt
-        if data.rebuild_progress().is_none() && sampler.is_at_limit(&data.main) {
+        // The data can't be exported while the tree is rebuilt or files are deleted
+        if data.rebuild_progress().is_none() && !browser.is_deleting() && sampler.is_at_limit(&data.main) {
             if options.exit_on_limit {
                 return Ok(());
             }
