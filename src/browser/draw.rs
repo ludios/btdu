@@ -94,6 +94,7 @@ fn draw_disk_map(wand: &mut Wand, disk_map: &DiskMap) {
         Some((Category::Unused,      _)) => 'X',
         Some((Category::Error,       _)) => 'E',
         Some((Category::Orphan,      _)) => 'O',
+        Some((Category::Data,        0)) => '░',
         Some((Category::Data,   groups)) => match (f64::from(groups) - fewest) / (most - fewest) {
             density if density < 0.25 => '░',
             density if density < 0.5  => '▒',

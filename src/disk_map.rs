@@ -75,8 +75,10 @@ impl DiskMap {
             .chunks_exact(SECTORS / count)
             .take(count)
             .map(|sectors| {
-                let samples = |category| -> u32 { sectors.iter().map(|sector| sector.samples[category as usize]).sum() };
-                let special: u32 = Category::SPECIAL.into_iter().map(samples).sum();
+                let samples = |category| -> u64 {
+                    sectors.iter().map(|sector| u64::from(sector.samples[category as usize])).sum()
+                };
+                let special: u64 = Category::SPECIAL.into_iter().map(samples).sum();
                 let data = samples(Category::Data);
                 if special + data == 0 {
                     return None;
