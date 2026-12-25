@@ -2239,6 +2239,17 @@ struct Browser
 				switch (ch)
 				{
 					case 'Y':
+						// A different filesystem could now be mounted at the path in the import.
+						if (imported)
+							try
+								checkLiveTarget(fsPath, fsid);
+							catch (Exception e)
+							{
+								popup = Popup.none;
+								deleter.cancel();
+								showMessage("Cannot delete: " ~ e.msg);
+								break;
+							}
 						popup = Popup.deleteProgress;
 						deleter.start();
 						break;
@@ -2753,6 +2764,14 @@ unittest
 	assert(browser.popup == Browser.Popup.none);
 	assert(!browser.consumeRestartRequest());
 	assert(browser.message.startsWith("Cannot start live sampling"));
+
+	auto item = browserRootPtr.appendName("btdu-test");
+	browser.deleter.prepare([Deleter.Item(item, false)]);
+	browser.popup = Browser.Popup.deleteConfirm;
+	browser.handleKey(Curses.Key('Y'));
+	assert(browser.popup == Browser.Popup.none);
+	assert(browser.deleter.getState().status == Deleter.Status.none);
+	assert(browser.message.startsWith("Cannot delete"));
 	imported = false;
 	fsPath = null;
 

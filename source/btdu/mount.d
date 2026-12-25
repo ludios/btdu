@@ -338,8 +338,9 @@ private string escapeShellCommand(string[] args)
 	return args.join(" ");
 }
 
-/// Verify that live sampling can start on a mounted btrfs top-level
-/// subvolume, and that its UUID matches the imported data when known.
+/// Verify that a path is a mounted btrfs top-level subvolume, and that
+/// its UUID matches the imported data when known. Call this before using
+/// the live filesystem while viewing an import.
 /// Throws with a user-facing message otherwise. Never auto-mounts.
 void checkLiveTarget(string path, in typeof(fsid) expectedFsid)
 {

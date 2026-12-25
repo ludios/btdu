@@ -315,6 +315,62 @@ def test_interactive_json_import():
             machine.succeed(f"tmux kill-session -t {session}")
 
 
+def delete_from_import(export_path, path, expected):
+    """Delete an item while viewing an import, using the keyboard.
+
+    Args:
+        export_path: The export to view
+        path: The displayed names of the nodes to descend through, ending with the item to delete
+        expected: Text to wait for after confirming the deletion
+    """
+    session = "delete-from-import"
+
+    def wait_for_text(text, key=None):
+        """Wait until text is on the screen, pressing key (if given) until it is."""
+        for _ in range(30):
+            time.sleep(0.5)
+            screen = machine.succeed(f"tmux capture-pane -p -t {session}")
+            assert "BTDUEXIT:" not in screen, f"btdu exited:\n{screen}"
+            if text in screen:
+                return
+            if key:
+                machine.succeed(f"tmux send-keys -t {session} {key}")
+        assert False, f"{text!r} did not appear:\n{screen}"
+
+    machine.succeed(f"tmux new-session -d -s {session} -x 100 -y 30 'btdu --import {export_path}; echo BTDUEXIT:$?; sleep 60'")
+    try:
+        wait_for_text("[IMPORT]")
+        for i, name in enumerate(path):
+            if i > 0:
+                machine.succeed(f"tmux send-keys -t {session} Right")
+            wait_for_text(f"Selected: {name} ", key="Down")
+        machine.succeed(f"tmux send-keys -t {session} d")
+        wait_for_text("Confirm deletion")
+        machine.succeed(f"tmux send-keys -t {session} Y")
+        wait_for_text(expected)
+    finally:
+        machine.succeed(f"tmux kill-session -t {session}")
+
+
+def test_deletion_from_import():
+    """Verify that deleting from an import works only on the filesystem which was exported."""
+    setup_btrfs_basic()
+    create_test_files()
+    export_path = "/tmp/deletion.btdu"
+    run_btdu(f"--headless --export={export_path} --export-format=binary --max-samples=5000 /mnt/btrfs", timeout=120)
+
+    delete_from_import(export_path, ["<SINGLE>", "<DATA>", "dir1"], "Deleted dir1.")
+    machine.succeed("test ! -e /mnt/btrfs/dir1")
+    machine.succeed("test -e /mnt/btrfs/dir2/file3.dat")
+
+    # Another filesystem at the same path, with the same files
+    cleanup_btrfs()
+    setup_btrfs_basic()
+    create_test_files()
+    delete_from_import(export_path, ["<SINGLE>", "<DATA>", "dir1"], "Cannot delete: ")
+    machine.succeed("test -e /mnt/btrfs/dir1/file1.dat")
+
+
 def test_binary_format_autodetect():
     """Verify auto-detection works for both JSON and binary formats."""
     setup_btrfs_basic()
@@ -1859,6 +1915,7 @@ def execute_all_tests():
         test_du_output_format,
         test_binary_export_import,
         test_interactive_json_import,
+        test_deletion_from_import,
         test_binary_format_autodetect,
         test_binary_expert_mode,
         test_binary_physical_mode,
