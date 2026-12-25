@@ -471,6 +471,7 @@ def test_deletion_while_sampling():
                  "subvolume/directory/nested/file"):
         machine.succeed(f"dd if=/dev/urandom of=/mnt/btrfs/{path} bs=1M count=5")
     machine.succeed("btrfs subvolume snapshot /mnt/btrfs/subvolume /mnt/btrfs/snapshot",
+                    "btrfs subvolume snapshot /mnt/btrfs/subvolume /mnt/btrfs/kept",
                     "mkdir /mnt/btrfs/directory/mounted",
                     "mount -t tmpfs tmpfs /mnt/btrfs/directory/mounted",
                     "touch /mnt/btrfs/directory/mounted/file",
@@ -536,11 +537,13 @@ def test_deletion_while_sampling():
     wait_for_screen("more samples", lambda screen: shown_samples(screen) > 10000)
     delete_item([*data, "snapshot"], question)
     press("Y")
-    screen = wait_for_screen("the result", lambda screen: "Deleted snapshot." in screen)
+    wait_for_text("Deleted snapshot.")
+    delete_item([*data, "kept", "directory"], "Deleted directory.")
+    screen = wait_for_screen("the number of samples", lambda screen: shown_samples(screen) >= 0)
     wait_for_screen("more samples", lambda now: shown_samples(now) > shown_samples(screen) + 5000)
     wait_for_text("BTDUEXIT:0", key="q")
     exported_data = verify_json_export(export_path)
-    for path in ("directory/file", "marked/file", "marked/kept", "subvolume", "snapshot"):
+    for path in ("directory/file", "marked/file", "marked/kept", "subvolume", "snapshot", "kept/file", "kept/directory"):
         node = get_node(exported_data["root"], [SINGLE, DATA, *path.split("/")])
         assert exists(path) == (node is not None), f"{path} is in the export: {node}"
     machine.succeed("umount /mnt/btrfs/directory/mounted")
@@ -664,6 +667,7 @@ def test_physical_sampling():
     # Physical and logical totalSize may differ on some profiles/configurations
     logical_size = logical_data['totalSize']
     physical_size = physical_data['totalSize']
+    assert physical_data.get('physical') is True and 'physical' not in logical_data
 
     print(f"  ✓ Physical sampling verified: logical={logical_size/1024/1024:.1f}MB, physical={physical_size/1024/1024:.1f}MB")
 
@@ -866,43 +870,19 @@ def test_subprocess_counts():
 
 
 def test_seed_reproducibility():
-    """Verify that btdu produces deterministic results with the same seed."""
+    """Verify that one worker takes the same samples again with the same seed, and others with another seed."""
     setup_btrfs_basic()
     create_test_files()
 
-    # Run btdu twice with the same seed, using single subprocess and higher sample count
-    # Higher sample count reduces percentage variance
-    run_btdu("--seed=999 -j1 --headless --export=/tmp/run1.json --max-samples=500 /mnt/btrfs")
-    run_btdu("--seed=999 -j1 --headless --export=/tmp/run2.json --max-samples=500 /mnt/btrfs")
+    def last_offsets(seed):
+        run_btdu(f"--seed={seed} -j1 --headless --export=/tmp/run.json --max-samples=500 /mnt/btrfs")
+        samples = verify_json_export("/tmp/run.json")["root"]["data"]["represented"]
+        assert samples["samples"] == 500, f"Expected 500 samples, got {samples['samples']}"
+        return samples["offsets"]
 
-    # Verify both exports are valid and extract sample counts
-    data1 = verify_json_export("/tmp/run1.json")
-    data2 = verify_json_export("/tmp/run2.json")
-
-    samples1 = data1['root']['data']['represented']['samples']
-    samples2 = data2['root']['data']['represented']['samples']
-
-    # With same seed and single subprocess, results should be reasonably close
-    # btdu has inherent non-determinism even with --seed, so allow realistic variance
-    # Testing shows variance can be 20-40%, so we test it's not completely random
-    max_samples = max(samples1, samples2)
-    diff_pct = abs(samples1 - samples2) * 100 / max_samples
-    assert diff_pct <= 50, f"Seed reproducibility: {samples1} vs {samples2} ({diff_pct:.1f}% difference, expected ≤50%)"
-
-    # Also verify both runs actually collected some samples
-    assert samples1 > 0 and samples2 > 0, "One of the runs collected no samples"
-
-    # Verify both runs found the same directories (tree structure should be consistent)
-    dir1_run1 = get_node(data1['root'], [SINGLE, DATA, 'dir1'])
-    dir1_run2 = get_node(data2['root'], [SINGLE, DATA, 'dir1'])
-    dir2_run1 = get_node(data1['root'], [SINGLE, DATA, 'dir2'])
-    dir2_run2 = get_node(data2['root'], [SINGLE, DATA, 'dir2'])
-
-    # If a directory was found in run1, it should also be found in run2 (and vice versa)
-    assert (dir1_run1 is None) == (dir1_run2 is None), "dir1 found in one run but not the other"
-    assert (dir2_run1 is None) == (dir2_run2 is None), "dir2 found in one run but not the other"
-
-    print(f"  ✓ Seed reproducibility verified: {samples1} and {samples2} samples ({diff_pct:.1f}% variance), consistent tree")
+    first = last_offsets(999)
+    assert last_offsets(999) == first, "The same seed gave other samples"
+    assert last_offsets(1000) != first, "Another seed gave the same samples"
 
 
 def test_non_btrfs_error():
@@ -1128,8 +1108,7 @@ def test_version_display():
     """Verify version number is displayed in help output."""
     # Run btdu --help and check for version pattern
     result = run_btdu("--help 2>&1", timeout=5)
-    # Check for the specific version from flake.nix
-    assert "0.7.2" in result, "Version 0.7.2 not found in help output"
+    assert re.search(r"btdu v\d+\.\d+\.\d+", result), f"No version in the help output: {result}"
     print("  ✓ Version display verified")
 
 
