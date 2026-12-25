@@ -495,6 +495,17 @@ def test_deletion_while_sampling():
     wait_for_text("Stopped by the user")
     press("q")
     assert exists("subvolume/file") and exists("subvolume/directory/nested/file")
+
+    # A subvolume that isn't the one any more that the question was about
+    nested = "/mnt/btrfs/subvolume/directory/nested"
+    delete_item([*data, "subvolume", "directory", "nested"], question)
+    machine.succeed(f"mv {nested} /mnt/btrfs/moved", f"btrfs subvolume create {nested}")
+    press("Y")
+    wait_for_text("Something else is there now")
+    press("q")
+    assert exists("subvolume/directory/nested") and exists("moved/file")
+    machine.succeed(f"btrfs subvolume delete {nested}", f"mv /mnt/btrfs/moved {nested}")
+
     delete_item([*data, "subvolume", "directory", "nested"], question)
     press("Y")
     wait_for_text("Deleted nested.")

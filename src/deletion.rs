@@ -209,11 +209,16 @@ impl Deleter {
             return delete_file(parent, name, deleted);
         }
         let directory = open_directory(parent, name.to_bytes()).map_err(explain)?;
+        let status = fstat(&directory).map_err(explain)?;
         // Other filesystems, which only tests use, can have any file with that number
-        let is_subvolume = fstat(&directory).map_err(explain)?.st_ino == ROOT_DIRECTORY
-            && is_btrfs(&directory).map_err(explain)?;
+        let is_subvolume = status.st_ino == ROOT_DIRECTORY && is_btrfs(&directory).map_err(explain)?;
         if is_subvolume && exceptions.is_none() {
             self.ask()?;
+            // Each subvolume has a device number, which isn't used again while the directory is open
+            let now = fstatat(parent, name, AtFlags::AT_SYMLINK_NOFOLLOW).map_err(explain)?;
+            if (now.st_dev, now.st_ino) != (status.st_dev, status.st_ino) {
+                return Err("Something else is there now than when btdu asked".to_string());
+            }
             delete_subvolume(parent, name).map_err(|error| match error {
                 Errno::ENOTEMPTY => "It contains other subvolumes, which must be deleted first".to_string(),
                 error            => explain(error),
