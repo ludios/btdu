@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::comparison::{Datasets, Item};
 use crate::dataset::{Main, Totals, TreeNodeId};
-use crate::mount::check_live_target;
+use crate::mount::open_top_level;
 use crate::names::{is_special, print_name};
 use crate::options::ExportFormat;
 use crate::rules::{PathRule, RuleKind};
@@ -587,7 +587,7 @@ impl Browser {
                 let mut result = Ok(());
                 if data.live.is_none() {
                     let fs_path = Path::new(OsStr::from_bytes(&data.main.fs_path));
-                    result = check_live_target(fs_path, data.main.fs_id);
+                    result = open_top_level(fs_path, data.main.fs_id).map(drop);
                 }
                 match result {
                     Ok(())     => self.popup = Some(Popup::Restart),

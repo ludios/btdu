@@ -98,7 +98,7 @@ enum Target {
     /// A device, which btdu could mount.
     Device,
     /// The top-level subvolume of a filesystem.
-    TopLevel,
+    TopLevel(File),
     /// Another subvolume.
     Subvolume,
 }
@@ -115,7 +115,7 @@ fn examine(path: &Path, mounts: &[Mount]) -> Result<Target, String> {
         return Err(format!("{} is not a btrfs filesystem", path.display()));
     }
     match btrfs::subvolume_id(&file).map_err(|error| format!("Can't examine '{}': {error}", path.display()))? {
-        Some(TOP_LEVEL) => Ok(Target::TopLevel),
+        Some(TOP_LEVEL) => Ok(Target::TopLevel(file)),
         Some(_)         => Ok(Target::Subvolume),
         None => {
             let root = find_mount(mounts, path).map_or(Path::new("/"), |mount| &mount.path);
@@ -278,9 +278,9 @@ fn mount_top_level(device: &OsStr) -> Result<PathBuf, String> {
 pub fn find_top_level(path: &Path, auto_mount: bool) -> Result<(PathBuf, bool), String> {
     let mounts = mounts();
     let (device, explain): (_, fn(&Path, &[Mount]) -> String) = match examine(path, &mounts)? {
-        Target::TopLevel  => return Ok((path.to_path_buf(), false)),
-        Target::Device    => (path.as_os_str(), explain_device),
-        Target::Subvolume => (find_mount(&mounts, path).map_or(OsStr::new(""), |mount| &mount.source), explain_subvolume),
+        Target::TopLevel(_) => return Ok((path.to_path_buf(), false)),
+        Target::Device      => (path.as_os_str(), explain_device),
+        Target::Subvolume   => (find_mount(&mounts, path).map_or(OsStr::new(""), |mount| &mount.source), explain_subvolume),
     };
     if !auto_mount {
         return Err(explain(path, &mounts));
@@ -288,32 +288,29 @@ pub fn find_top_level(path: &Path, auto_mount: bool) -> Result<(PathBuf, bool), 
     Ok((mount_top_level(device)?, true))
 }
 
-/// Checks that the top-level subvolume of a filesystem is at `path`. `expected_id` is the UUID of
-/// the filesystem, or all zero if that isn't known.
+/// Opens the top-level subvolume of a filesystem, and checks that it is at `path`. `expected_id` is
+/// the UUID of the filesystem, or all zero if that isn't known.
 ///
-/// Call this before using the filesystem that an import is about, because another one could be
-/// mounted there now, or none.
-pub fn check_live_target(path: &Path, expected_id: [u8; 16]) -> Result<(), String> {
-    match examine(path, &mounts())? {
-        Target::TopLevel  => {}
-        Target::Device    => return Err(format!("{} is a block device, not a mounted filesystem", path.display())),
-        Target::Subvolume => {
+/// This is for a filesystem that btdu knows from before, for example from an import: another one
+/// could be mounted there now, or none.
+pub fn open_top_level(path: &Path, expected_id: [u8; 16]) -> Result<File, String> {
+    let file = match examine(path, &mounts())? {
+        Target::TopLevel(file) => file,
+        Target::Device         => return Err(format!("{} is a block device, not a mounted filesystem", path.display())),
+        Target::Subvolume      => {
             return Err(format!("{} is not the top-level subvolume of its btrfs filesystem", path.display()));
         }
-    }
-    let id = File::open(path)
-        .map_err(|error| error.to_string())
-        .and_then(|fs| btrfs::filesystem_id(&fs).map_err(|error| error.to_string()))
-        .map_err(|error| format!("Can't examine '{}': {error}", path.display()))?;
+    };
+    let id = btrfs::filesystem_id(&file).map_err(|error| format!("Can't examine '{}': {error}", path.display()))?;
     if expected_id != [0; 16] && id != expected_id {
         return Err(format!(
-            "{} is a different filesystem (UUID {}) than the imported data (UUID {})",
+            "{} is a different filesystem (UUID {}) than the one that the samples are from (UUID {})",
             path.display(),
             print_uuid(id),
             print_uuid(expected_id),
         ));
     }
-    Ok(())
+    Ok(file)
 }
 
 #[cfg(test)]
@@ -370,8 +367,8 @@ mod tests {
     }
 
     #[test]
-    fn a_path_without_a_filesystem_is_not_a_live_target() {
-        let error = |path| check_live_target(Path::new(path), [0; 16]).unwrap_err();
+    fn the_top_level_subvolume_must_be_there() {
+        let error = |path| open_top_level(Path::new(path), [0; 16]).unwrap_err();
         assert!(error("/nonexistent/btdu-test").starts_with("Can't open '/nonexistent/btdu-test': "));
         assert_eq!(error("/proc"), "/proc is not a btrfs filesystem");
     }
