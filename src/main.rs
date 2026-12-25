@@ -20,6 +20,7 @@ mod rules;
 mod samples;
 mod text;
 mod units;
+mod wand;
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
