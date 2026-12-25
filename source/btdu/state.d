@@ -564,15 +564,17 @@ auto toFilesystemPath(BrowserPath* path)
 /// a group, it would come back to the tree on becoming the representative.
 /// The deleted nodes must be marked as deleted, but still be in the tree.
 /// Params:
+///   index     = Finds the nodes which tell what was deleted.
 ///   obeyMarks = Whether the deletion is of everything with a positive mark.
-void evictDeletedPaths(bool obeyMarks)
+void evictDeletedPaths(ref DeletionIndex index, bool obeyMarks)
 {
+	/// Returns: Whether the path at index `i` of the group was deleted.
 	bool isDeleted(ref SharingGroup group, size_t i)
 	{
 		auto node = group.pathData[i].path;
 		// Undiscovered files were deleted along with the directory they are in.
 		if (!node)
-			node = group.root.findDeletionNode(&group.paths[i]);
+			node = index.find(group.root, &group.paths[i]);
 		return node.deleted || (obeyMarks && node.getEffectiveMark());
 	}
 

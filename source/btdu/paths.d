@@ -1377,20 +1377,21 @@ struct BrowserPath
 	{
 		// Find all nodes to delete.
 		BrowserPath*[] nodes;
+		DeletionIndex index;
 		foreach (item; items)
 		{
 			assert(item.parent, "Cannot remove root node");
-			if (item.deleting)
-				continue; // already deleted
-			item.markForDeletion(obeyMarks, nodes);
-			for (auto p = item.parent; p && !p.partlyDeleted; p = p.parent)
-				p.partlyDeleted = true;
+			if (!item.deleting) // not already deleted
+			{
+				item.markForDeletion(obeyMarks, nodes, index);
+				index.addWithParents(item);
+			}
 		}
 
 		// Rebalance the hierarchy's statistics by updating and moving sample data as needed.
 		// This uses the tree to tell which paths were deleted, so don't change the tree yet.
 		import btdu.state : evictDeletedPaths;
-		evictDeletedPaths(obeyMarks);
+		evictDeletedPaths(index, obeyMarks);
 
 		foreach (node; nodes)
 			node.unlink();
@@ -1411,19 +1412,21 @@ struct BrowserPath
 	/// Params:
 	///   obeyMarks = Whether to keep anything with a negative mark, and the directories it is in.
 	///   nodes     = The marked nodes are appended to this, children before their parents.
+	///   index     = If some children are kept, all children are added to this.
 	/// Returns: Whether this node was marked.
-	private bool markForDeletion(bool obeyMarks, ref BrowserPath*[] nodes)
+	private bool markForDeletion(bool obeyMarks, ref BrowserPath*[] nodes, ref DeletionIndex index)
 	{
 		if (obeyMarks && mark == Mark.unmarked)
 			return false;
 		deleting = true;
 		for (auto p = firstChild; p; p = p.nextSibling)
-			if (!p.markForDeletion(obeyMarks, nodes))
+			if (!p.markForDeletion(obeyMarks, nodes, index))
 				deleting = false;
 		if (deleting)
 			nodes ~= &this;
 		else
-			partlyDeleted = true;
+			for (auto p = firstChild; p; p = p.nextSibling)
+				index.add(p);
 		return deleting;
 	}
 
@@ -1433,40 +1436,6 @@ struct BrowserPath
 		auto pp = parent.find(this.name[]);
 		assert(*pp == &this, "Child/parent mismatch during unlink");
 		*pp = this.nextSibling;
-	}
-
-	/// Find the node which tells whether `path` was deleted: the node for `path` or its
-	/// closest parent which has one. Stops early at a node which isn't `partlyDeleted`,
-	/// because the answer is the same for everything below it, and directories can be wide.
-	/// Params:
-	///   path = A path relative to this node.
-	BrowserPath* findDeletionNode(in GlobalPath* path)
-	{
-		auto node = &this;
-
-		// Returns: Whether to continue below `node`.
-		bool walkSubPath(in SubPath* path)
-		{
-			if (!path.parent) // root
-				return true;
-			if (!walkSubPath(path.parent) || !node.partlyDeleted)
-				return false;
-			auto child = path.name[] in *node;
-			if (!child)
-				return false;
-			node = child;
-			return true;
-		}
-
-		bool walkGlobalPath(in GlobalPath* path)
-		{
-			if (path.parent && !walkGlobalPath(path.parent))
-				return false;
-			return walkSubPath(path.subPath);
-		}
-
-		walkGlobalPath(path);
-		return node;
 	}
 
 	/// Reset samples for a specific sample type on this node only
@@ -1516,9 +1485,8 @@ struct BrowserPath
 
 	mixin(bitfields!(
 		Mark , q{mark}            , 2,
-		ubyte, null               , 4,
+		ubyte, null               , 5,
 		bool , q{childrenHaveMark}, 1,
-		bool , q{partlyDeleted}   , 1, // Something below this node was deleted, but not the node
 	));
 
 	/// Returns the mark as it is inherited from the parent, if any.
@@ -1589,6 +1557,63 @@ struct BrowserPath
 	void enumerateMarks(scope void delegate(BrowserPath*, bool marked) callback)
 	{
 		enumerateMarks((BrowserPath* path, bool marked, scope void delegate() recurse) { callback(path, marked); recurse(); });
+	}
+}
+
+/// Tells which paths a deletion removed, without searching directories, because those can be wide.
+/// Has the deleted items, the kept items beside them, and all their parents.
+struct DeletionIndex
+{
+	private struct Key
+	{
+		const(BrowserPath)* parent;
+		const(char)[] name;
+	}
+
+	private BrowserPath*[Key] nodes;
+
+	private void add(BrowserPath* node)
+	{
+		nodes[Key(node.parent, node.name[])] = node;
+	}
+
+	private void addWithParents(BrowserPath* node)
+	{
+		for (; node.parent; node = node.parent)
+			add(node);
+	}
+
+	/// Find the closest parent of a path (or its own node) which is in the index.
+	/// Its state is the state of the path.
+	/// Params:
+	///   root = The node that `path` is relative to.
+	///   path = The path to look up. It doesn't need to have a node.
+	/// Returns: The node, or `root` if the index doesn't have anything below it on the way to `path`.
+	BrowserPath* find(BrowserPath* root, in GlobalPath* path)
+	{
+		auto node = root;
+
+		// Follow `path` from `node`. Returns: Whether all of it was in the index.
+		bool walkSubPath(in SubPath* path)
+		{
+			if (!path.parent) // root
+				return true;
+			if (!walkSubPath(path.parent))
+				return false;
+			auto child = Key(node, path.name[]) in nodes;
+			if (!child)
+				return false;
+			node = *child;
+			return true;
+		}
+
+		bool walkGlobalPath(in GlobalPath* path)
+		{
+			return (!path.parent || walkGlobalPath(path.parent)) && walkSubPath(path.subPath);
+		}
+
+		walkGlobalPath(path);
+		return node;
 	}
 }
 
