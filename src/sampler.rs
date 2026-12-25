@@ -391,6 +391,7 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
 
     use super::*;
+    use crate::path_set::PathSet;
 
     const DATA: u64 = chunk_flags::DATA;
 
@@ -422,6 +423,19 @@ mod tests {
         ] {
             add_subvolume(main, id, place);
         }
+    }
+
+    #[test]
+    fn deleted_subvolumes_are_forgotten() {
+        let mut data = new_data();
+        add_subvolumes(&mut data.main);
+        let mut deleted = PathSet::default();
+        deleted.insert([&b"home"[..], b"a"]);
+        data.main.evict(&deleted, &[]);
+        assert_eq!(Vec::from_iter(data.main.subvolumes.keys().copied()), [ROOT_TREE, TOP_LEVEL, 256, 300, 301]);
+        // A new worker can't find it any more
+        add_subvolume(&mut data.main, 257, None);
+        assert!(data.main.subvolumes[&257].is_orphan);
     }
 
     /// Adds a sample to an empty dataset, and returns the paths of all leaves of the tree, sorted,

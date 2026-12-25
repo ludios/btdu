@@ -99,6 +99,7 @@ fn wait(mut deletion: Deletion, mut answer: impl FnMut(&str) -> bool) -> Outcome
         if deletion.is_asking() {
             let is_yes = answer(&text(&deletion.seen().path));
             deletion.answer(is_yes);
+            assert!(!deletion.is_asking(), "the user hasn't seen the next question yet");
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -139,7 +140,8 @@ fn symbolic_links_are_not_followed() {
     let error = |path| files.plan(vec![target(path, &[])]).map(drop).unwrap_err();
     assert_eq!(error("link/x"), "/link/x: a directory on the way there is now a symbolic link");
     // An import can't have such a name, but nothing above the root can be reached in any case
-    assert!(files.plan(vec![target("a/../../x", &[])]).is_err());
+    let above = format!("a/../../{}/outside/x", files.0.file_name().unwrap().to_str().unwrap());
+    assert!(files.0.join(&above).exists() && files.plan(vec![target(&above, &[])]).is_err());
 
     // One that replaces a directory after the user agreed
     let plan = files.plan(vec![target("a/b/x", &[])]).unwrap();
@@ -161,8 +163,10 @@ fn files_can_change_after_the_user_agreed() {
     fs::remove_file(files.0.join("a")).unwrap();
     fs::remove_file(files.0.join("c")).unwrap();
     fs::create_dir(files.0.join("c")).unwrap();
+    let outcome = wait(plan.start().unwrap(), |_| panic!("there are no subvolumes"));
     let message = "This was a file, and now it is a directory";
-    assert_eq!(files.run(plan, &[]), (Vec::new(), Some(("/c".to_string(), message.to_string()))));
+    assert_eq!(outcome.error, Some((b"/c".to_vec(), message.to_string())));
+    assert_eq!([b"a", b"b", b"c", b"d"].map(|name| outcome.deleted.contains(&[name])), [true, true, false, false]);
     assert_eq!(Vec::from_iter(files.list()), ["c", "d", "d/e"]);
 }
 
