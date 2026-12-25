@@ -71,9 +71,13 @@ impl Failure {
         Failure { what: what.to_string(), errno: 0, path: Vec::new() }
     }
 
-    /// Makes a function that adds `what` to the error of a system call.
+    /// Makes a function that adds `what` to the error of the last system call.
     fn of(what: &str) -> impl Fn(Errno) -> Failure {
-        move |errno| Failure { what: what.to_string(), errno: errno as i32, path: Vec::new() }
+        move |errno| {
+            // Some errors in the kernel have numbers that programs shouldn't see, and don't know
+            let errno = if errno == Errno::UnknownErrno { Errno::last_raw() } else { errno as i32 };
+            Failure { what: what.to_string(), errno, path: Vec::new() }
+        }
     }
 
     /// Whether this says that nothing uses the data that was asked about.
