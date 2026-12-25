@@ -10,7 +10,7 @@ const PREFIXES: [&str; 9] = ["", "K", "M", "G", "T", "P", "E", "Z", "Y"];
 /// Returns the number, with the sign of `size`; how many of its digits after the decimal point to
 /// print; and the prefix.
 fn scale(size: f64) -> (f64, usize, &'static str) {
-    let mut number = size;
+    let mut number = size + 0.0; // Don't print the sign of -0.0
     let mut power = 0;
     while number.abs() >= 1000.0 && power + 1 < PREFIXES.len() {
         number /= 1000.0;
@@ -100,15 +100,17 @@ pub fn parse_size(text: &str) -> Result<u64, String> {
             .ok_or_else(|| format!("unrecognized size suffix in '{text}'"))?;
     }
     let size = parse_number(number)? * base.powi(power as i32);
+    if size >= u64::MAX as f64 {
+        return Err(format!("'{text}' is too large"));
+    }
     Ok(size.round() as u64)
 }
 
-/// Reads a decimal number that isn't negative.
+/// Reads a decimal number without a sign or an exponent.
 pub fn parse_number(text: &str) -> Result<f64, String> {
-    match text.parse::<f64>() {
-        Ok(number) if number.is_finite() && number >= 0.0 => Ok(number),
-        _ => Err(format!("'{text}' is not a number")),
-    }
+    let has_only_digits = text.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.');
+    let number = text.parse().ok().filter(|_| has_only_digits);
+    number.ok_or_else(|| format!("'{text}' is not a number such as 12 or 3.45"))
 }
 
 /// Reads a duration such as `90s`, `1.5 hours` or `1 day, 1 hour and 30 minutes`. Only zero can
@@ -173,6 +175,7 @@ mod tests {
         assert_eq!(human_size_difference(-8000.0), "-8.000 KB");
         assert_eq!(human_size_difference(8192.0), "+8.192 KB");
         assert_eq!(human_size_difference(-8192.0), "-8.192 KB");
+        assert_eq!(human_size_difference(-0.0), "+0.0 B");
     }
 
     #[test]
@@ -197,7 +200,7 @@ mod tests {
         ] {
             assert_eq!(parse_size(text), Ok(bytes), "{text}");
         }
-        for text in ["", "k", "1x", "-1", "nan", "1 k b"] {
+        for text in ["", "k", "1x", "-1", "nan", "1 k b", "1e3", "20ZB"] {
             assert!(parse_size(text).is_err(), "{text}");
         }
     }
