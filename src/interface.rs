@@ -76,13 +76,11 @@ pub fn run(
         if next_draw.is_some_and(|time| time <= Instant::now()) {
             browser.refresh(data);
             terminal.draw(|wand| browser.draw(data, wand))?;
-            next_draw = browser.message_end();
-            if data.takes_samples() || data.rebuild_progress().is_some() {
-                next_draw = Some(Instant::now() + interval);
-            }
-            if browser.is_deleting() {
-                next_draw = Some(Instant::now() + Duration::from_millis(50));
-            }
+            let is_changing = data.takes_samples() || data.rebuild_progress().is_some();
+            let refresh = if browser.is_deleting() { Some(Duration::from_millis(50)) } else { is_changing.then_some(interval) };
+            // The user can ask for an interval that is too long to have an end
+            let refresh = refresh.and_then(|time| Instant::now().checked_add(time));
+            next_draw = browser.message_end().into_iter().chain(refresh).min();
         }
 
         let end = if data.rebuild_progress().is_some() { Some(Instant::now()) } else { next_draw };

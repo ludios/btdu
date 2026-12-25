@@ -355,7 +355,8 @@ impl Sampler {
         if data.takes_samples() {
             fds.extend(self.workers.iter().map(|worker| PollFd::new(worker.output.as_fd(), PollFlags::POLLIN)));
         }
-        let limit = self.settings.max_time.filter(|_| self.has_limits).map(|time| self.start + time);
+        // The time can be too long to have an end
+        let limit = self.settings.max_time.filter(|_| self.has_limits).and_then(|time| self.start.checked_add(time));
         let end = end.into_iter().chain(limit).min();
         let timeout = end.map(|end| end.saturating_duration_since(Instant::now()).into());
         match ppoll(&mut fds, timeout, None) {

@@ -983,6 +983,7 @@ impl Browser {
         if let Some(Popup::Deletion { deletion, .. }) = &mut self.popup {
             deletion.look();
         }
+        self.message.take_if(|(_, end)| *end <= Instant::now());
         let width = wand.width();
         let height = wand.height();
         // Two bars, the title of a panel, two markers for more text, and a line of it
@@ -1027,7 +1028,6 @@ impl Browser {
             };
             Self::draw_popup(wand, title, |wand| self.draw_popup_text(data, wand, popup));
         }
-        self.message.take_if(|(_, end)| *end <= Instant::now());
         if let Some((text, _)) = &self.message {
             Self::draw_message(wand, text);
         }
