@@ -145,12 +145,12 @@ This repository is the user's fork of upstream btdu (github.com/CyberShadow/btdu
 
 # Project map
 
-`CONCEPTS.md` explains what btdu measures (logical and physical space, size metrics, and so on). `ARCHITECTURE.md` explains the design: subprocesses take the samples, and the main process puts them in a tree. Its list of the files in `source/btdu/` leaves out these:
+`CONCEPTS.md` explains what btdu measures (logical and physical space, size metrics, and so on). `ARCHITECTURE.md` explains the design: subprocesses take the samples, and the main process puts them in a tree. Its list of the files in `source/btdu/` still has `browser.d`, which is now in `ui/`, and leaves out these:
 
 - `binexp.d`: the binary export format (`.btdu`). The other formats are in `impexp.d`.
 - `mount.d`: checks of the filesystem to sample, and `--auto-mount`.
 - `runstate.d`: the limits, seeds and restarts of a live sampling run.
-- `ui/`: `browser.d` (the interface), `curses.d` (the ncurses wrapper), `deletion.d` (deleting files from the interface) and `pathabbrev.d` (shortening paths).
+- `ui/curses.d` (the ncurses wrapper), `ui/deletion.d` (deleting files from the interface) and `ui/pathabbrev.d` (shortening paths).
 
 `ci/tests/test_script.py` is the integration test, which runs btdu in a NixOS VM. `flake.nix` has the packages, the static builds that upstream releases, the checks, and a NixOS module for periodic scans.
 
@@ -160,13 +160,17 @@ Run the unit tests, which takes seconds:
 
 	nix develop -c dub test
 
-Before committing a change to the code, the tests or the nix files, also run the checks that upstream's CI runs:
+Before committing a change to the code, the tests or the nix files, also build the package and run the integration test:
 
-	nix build --no-link -L && nix flake check -L
+	nix build --no-link -L
+	d=$(mktemp -d /tmp/btdu-vm.XXXXXX) && nix build .#checks.x86_64-linux.integration.driver -o $d/driver &&
+		(cd $d && XDG_RUNTIME_DIR=$d ./driver/bin/nixos-test-driver > log 2>&1); echo "exit status $?, log in $d/log"
 
-`nix flake check` runs the unit tests again and the integration test, with a build of btdu that has the `debug(check)` assertions on. The VM is the only place where agents can test sampling: btdu needs root to sample, and `sudo` doesn't work for agents, so they can't run `ci/tests/manual-test-script.sh`. Without root, btdu can still show an export: `btdu --import FILE`.
+`nix flake check`, which upstream's CI runs, has the same integration test, but the nix sandbox on xclank can't use KVM: the test took 10 minutes there, and 4 minutes when run as above (2026-12). The btdu in the integration test has the `debug(check)` assertions on; the unit tests are built without them. CI also builds static packages (`.#btdu-static-x86_64`, `.#btdu-static-aarch64` and `.#btdu-static-armv6l`), which these commands don't build.
 
-Nix ignores files that git doesn't track, so a build in a checkout with a new, untracked source file doesn't see that file. Run these in the `git clone --shared` copy of "Using git safely", after `git apply --index`.
+The VM is the only place where agents can test sampling: btdu needs root to sample, and `sudo` doesn't work for agents, so they can't run `ci/tests/manual-test-script.sh`. Without root or a terminal, btdu can still show a JSON or binary export: `btdu --headless --import FILE`.
+
+Nix ignores files that git doesn't track. So to test a change that adds a file, run these commands in a `git clone --shared` copy, after applying your patch there with `git apply --index`.
 
 `dub test` leaves the test binary `btdu-test-application` in the top directory. `.gitignore` doesn't list it; don't commit it.
 
