@@ -2,6 +2,7 @@ use super::*;
 use crate::comparison::Live;
 use crate::dataset::Dataset;
 use crate::dataset::tests::sample;
+use crate::deletion::tests::{Files, target};
 use crate::disk_map::{Category, DiskMap, SECTORS};
 use crate::wand::tests::drawn;
 
@@ -401,6 +402,78 @@ fn the_root_has_a_map_of_the_disk() {
     assert_eq!(lines[4..6], ["Disk map:", "░▒▓██MYUSXREO░??????????????????"]);
     assert!(lines[6..21].iter().all(|line| *line == "?".repeat(32)));
     assert_eq!(lines[22], "█▓▒░=density ?=unknown U=unallocated");
+}
+
+#[test]
+fn some_items_cannot_be_deleted() {
+    let mut session = Session::new(&[("\0ERROR/x", 1)], None);
+    session.press("d");
+    assert_eq!(session.message(), "Cannot delete special node <ERROR>.");
+    session.press("D");
+    assert_eq!(session.message(), "No marks");
+    session.press("Space D");
+    assert_eq!(session.message(), "Cannot delete special node <ERROR>.");
+    assert_eq!(session.state(), "/: >+\0ERROR");
+
+    let mut session = Session::new(&[("a", 1)], None);
+    session.press("d");
+    assert_eq!(session.message(), "Cannot delete: the export doesn't say which filesystem it is from");
+    session.data.main.fs_id[0] = 1;
+    session.data.main.fs_path = b"/nonexistent/btdu-test".to_vec();
+    session.press("d");
+    assert!(session.message().starts_with("Cannot delete: Can't open '/nonexistent/btdu-test': "), "{}", session.message());
+    let mut session = Session::new(&[], None);
+    session.press("d");
+    assert_eq!(session.message(), "Nothing to delete.");
+}
+
+#[test]
+fn files_are_deleted_once_the_user_agrees() {
+    let files = Files::new(&["b/x", "b/y/1", "b/y/2", "b/new", "a", "c"]);
+    let mut session = Session::new(&[], None);
+    let main = &mut session.data.main;
+    main.fs_path = files.0.as_os_str().as_bytes().to_vec();
+    main.expert = true;
+    for (file, samples) in FILES {
+        for number in 0..samples {
+            sample(main, "", &[file], number, &[]);
+        }
+    }
+    session.browser.refresh(&session.data);
+    let path = files.0.to_str().unwrap();
+    let plan = || files.plan(vec![target("b", &["b/y/2"]), target("c", &[])]).unwrap();
+    let ask = |session: &mut Session, are_marked| {
+        session.browser.popup = Some(Popup::Delete { plan: plan(), are_marked, success: "Deleted 2 items.".to_string() });
+    };
+    ask(&mut session, false);
+    let screen = session.draw(150, 40);
+    for text in [
+        format!("- {path}/b/ "), format!("  - except {path}/b/y/2 "), format!("- {path}/c "),
+        "Warning: This will delete all files in the directories above,".to_string(),
+        "This will free ~".to_string(), "Press [⇧ Shift]+[Y] to confirm,".to_string(),
+    ] {
+        assert!(screen.contains(&text), "{text}:\n{screen}");
+    }
+    // No sample was taken since a mark changed, so nothing can be said about the marked items
+    session.data.main.forget_marked();
+    ask(&mut session, true);
+    assert!(!session.draw(150, 40).contains("This will free"));
+    session.press("y");
+    assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
+
+    ask(&mut session, true);
+    session.press("Y");
+    assert!(session.browser.is_deleting());
+    session.draw(150, 40);
+    while !session.browser.finish_deletion(&mut session.data) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!((session.message(), session.browser.is_deleting()), ("Deleted 2 items.", false));
+    assert_eq!(Vec::from_iter(files.list()), ["a", "b", "b/y", "b/y/2"]);
+    assert_eq!(session.state(), "/: \0DELETED >a b");
+    session.press("End Right Right");
+    assert_eq!(session.state(), "/b/y: >2");
+    assert_eq!(session.data.main.total_samples(), 14);
 }
 
 #[test]

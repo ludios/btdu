@@ -7,6 +7,7 @@ use super::{Browser, Metric, Mode, Place, Popup, Ratio, Scroll, SortKey, file_na
 use crate::abbreviate::abbreviate;
 use crate::comparison::{Datasets, Item, size_change};
 use crate::dataset::Totals;
+use crate::deletion::{Plan, Status, Step, print_path};
 use crate::disk_map::{Category, DiskMap};
 use crate::estimate::{Estimate, describe_undiscovered};
 use crate::names::print_name;
@@ -24,6 +25,18 @@ enum Subject {
     /// All marked items together.
     Marks,
 }
+
+/// The totals of a subject, and how many samples there are in total to compare them with.
+fn subject_totals(data: &Datasets, subject: Subject) -> (Totals, u64) {
+    let main = &data.main;
+    match subject {
+        Subject::Item(item) => (data.totals(item), main.total_samples()),
+        Subject::Marks      => (main.marked_totals(), main.mark_samples()),
+    }
+}
+
+/// How to answer whether to delete something, with markup.
+const CONFIRM: &str = "Press [⇧ Shift]+[Y] to confirm,\nany other key to cancel.\n";
 
 /// The names that lead to an item, as the interface shows them.
 fn printed_path(names: &[&[u8]]) -> Vec<u8> {
@@ -443,10 +456,7 @@ impl Browser {
             wand.write_markup(&format!("Error code: {number}\nError message: {message}\n\n"));
         }
 
-        let (totals, all_samples) = match subject {
-            Subject::Item(item) => (data.totals(item), main.total_samples()),
-            Subject::Marks      => (main.marked_totals(), main.mark_samples()),
-        };
+        let (totals, all_samples) = subject_totals(data, subject);
         let represented = totals.get(SampleType::Represented);
         if main.expert {
             self.draw_metrics(data, wand, &totals, all_samples as f64, is_root);
@@ -841,8 +851,62 @@ impl Browser {
         draw(&mut inside);
     }
 
+    /// Writes the paths of files in bold.
+    fn draw_paths(wand: &mut Wand, text: &str) {
+        wand.x_overflow = Overflow::WrapPath;
+        wand.write_bold(text);
+        wand.x_overflow = Overflow::WrapWords;
+        wand.end_line();
+    }
+
+    /// Asks whether to delete files.
+    fn draw_plan(data: &Datasets, wand: &mut Wand, plan: &Plan, subject: Option<Subject>) {
+        // How many lines of a list to show
+        const LINES: usize = 10;
+        let main = &data.main;
+        let print = |path: &[Vec<u8>]| String::from_utf8_lossy(&[&main.fs_path[..], &print_path(path)].concat()).into_owned();
+        wand.write_markup("Are you sure you want to delete:\n\n");
+        let is_list = plan.targets.len() > 1 || !plan.targets[0].exceptions.is_empty();
+        for target in plan.targets.iter().take(LINES) {
+            let start = if is_list { "- " } else { "" };
+            let slash = if target.is_directory { "/" } else { "" };
+            Self::draw_paths(wand, &format!("{start}{}{slash}", print(&target.path)));
+            for path in target.exceptions.iter().take(LINES) {
+                Self::draw_paths(wand, &format!("  - except {}", print(path)));
+            }
+            if let Some(more @ 1..) = target.exceptions.len().checked_sub(LINES) {
+                Self::draw_paths(wand, &format!("  - (and {more} more exceptions)"));
+            }
+        }
+        if let Some(more @ 1..) = plan.targets.len().checked_sub(LINES) {
+            Self::draw_paths(wand, &format!("- (and {more} more)"));
+        }
+        wand.end_line();
+
+        if plan.targets.iter().any(|target| target.is_directory) {
+            wand.write_bold("Warning: ");
+            wand.write_markup(
+                "This will delete all files in the directories above,\n\
+                 including those not yet discovered by btdu.\n\n",
+            );
+        }
+        if let Some(subject) = subject.filter(|_| main.expert) {
+            let (totals, all_samples) = subject_totals(data, subject);
+            if all_samples > 0 {
+                let all_samples = all_samples as f64;
+                let estimate = Estimate::new(all_samples, totals.get(SampleType::Exclusive).samples as f64);
+                let size = |samples| human_size(samples * main.total_size as f64 / all_samples);
+                wand.write("This will free ~");
+                wand.write_bold(&size(estimate.center));
+                wand.write_markup(&format!(" (±{}).\n\n", size(estimate.half_width())));
+            }
+        }
+        wand.write_markup(CONFIRM);
+    }
+
     /// Writes the text of a popup.
-    fn draw_question(data: &Datasets, wand: &mut Wand, popup: Popup) {
+    fn draw_popup_text(&self, data: &Datasets, wand: &mut Wand, popup: &Popup) {
+        let print = |path: &[u8]| String::from_utf8_lossy(&[&data.main.fs_path, path].concat()).into_owned();
         match popup {
             Popup::ExportFormat => wand.write_markup(
                 "Select export format:\n\n  \
@@ -856,10 +920,35 @@ impl Browser {
                 if data.live.is_some() {
                     wand.write_markup("Restart sampling? Collected samples will be cleared and sampling will resume.");
                 } else {
-                    wand.write(&format!("Start live sampling of {}?", String::from_utf8_lossy(&data.main.fs_path)));
+                    wand.write(&format!("Start live sampling of {}?", print(b"")));
                     wand.write_markup("\n\nImported sample data will be cleared and replaced by live samples.");
                 }
                 wand.write_markup("\n\nPress Shift+Y to confirm, any other key to cancel.");
+            }
+            Popup::Delete { plan, are_marked: true, .. } => Self::draw_plan(data, wand, plan, Some(Subject::Marks)),
+            Popup::Delete { plan, .. } => Self::draw_plan(data, wand, plan, self.selected().map(Subject::Item)),
+            Popup::Deletion { deletion, .. } => {
+                let Status { path, step } = deletion.seen();
+                wand.write_markup(match step {
+                    _ if deletion.is_stopping() => "Stopping deletion:\n\n",
+                    Step::Files                 => "Deleting:\n\n",
+                    Step::Question              => "Are you sure you want to delete the subvolume:\n\n",
+                    Step::Subvolume             => "Deleting the subvolume:\n\n",
+                });
+                Self::draw_paths(wand, &print(path));
+                if deletion.is_asking() {
+                    wand.end_line();
+                    wand.write_markup(CONFIRM);
+                } else if !deletion.is_stopping() {
+                    wand.write_markup("\nPress [q] to stop.");
+                }
+            }
+            Popup::DeletionError(path, message) => {
+                wand.write_markup("Error deleting:\n\n");
+                Self::draw_paths(wand, &print(path));
+                wand.end_line();
+                wand.write(message);
+                wand.write_markup("\n\nPress [q] to close.\n");
             }
         }
     }
@@ -890,6 +979,9 @@ impl Browser {
 
     /// Draws everything on an empty screen. Call [`Self::refresh`] before it if the data changed.
     pub fn draw(&mut self, data: &Datasets, wand: &mut Wand) {
+        if let Some(Popup::Deletion { deletion, .. }) = &mut self.popup {
+            deletion.look();
+        }
         let width = wand.width();
         let height = wand.height();
         // Two bars, the title of a panel, two markers for more text, and a line of it
@@ -922,13 +1014,17 @@ impl Browser {
 
         if let Some(progress) = data.rebuild_progress() {
             Self::draw_popup(wand, "Recalculating", |wand| wand.write_markup(&format!("{progress}\n")));
-        } else if let Some(popup) = self.popup {
+        } else if let Some(popup) = &self.popup {
             let title = match popup {
-                Popup::ExportFormat                   => "Export Format",
-                Popup::Restart if data.live.is_some() => "Restart sampling",
-                Popup::Restart                        => "Start live sampling",
+                Popup::ExportFormat                                        => "Export Format",
+                Popup::Restart if data.live.is_some()                      => "Restart sampling",
+                Popup::Restart                                             => "Start live sampling",
+                Popup::Delete { .. }                                       => "Confirm deletion",
+                Popup::Deletion { deletion, .. } if deletion.is_asking()   => "Confirm subvolume deletion",
+                Popup::Deletion { .. }                                     => "Deletion in progress",
+                Popup::DeletionError(..)                                   => "Deletion error",
             };
-            Self::draw_popup(wand, title, |wand| Self::draw_question(data, wand, popup));
+            Self::draw_popup(wand, title, |wand| self.draw_popup_text(data, wand, popup));
         }
         self.message.take_if(|(_, end)| *end <= Instant::now());
         if let Some((text, _)) = &self.message {

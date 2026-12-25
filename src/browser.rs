@@ -5,12 +5,14 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::mem;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::comparison::{Datasets, Item};
 use crate::dataset::{Main, Totals, TreeNodeId};
+use crate::deletion::{Deletion, Plan, Target};
 use crate::mount::open_top_level;
 use crate::names::{is_special, print_name};
 use crate::options::ExportFormat;
@@ -18,8 +20,11 @@ use crate::rules::{PathRule, RuleKind};
 use crate::samples::SampleType;
 use crate::terminal::Key;
 
+use targets::{marked_targets, selected_target};
+
 mod draw;
 mod explain;
+mod targets;
 #[cfg(test)]
 mod tests;
 
@@ -46,12 +51,28 @@ enum Mode {
     Help,
 }
 
-/// A question that covers everything else until it is answered.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Something that covers everything else until the user answers, or it is done.
 enum Popup {
+    /// Asks for the format of an export.
     ExportFormat,
-    /// Whether to replace the samples by new ones.
+    /// Asks whether to replace the samples by new ones.
     Restart,
+    /// Asks whether to delete files.
+    Delete {
+        plan: Plan,
+        /// Whether these are the marked items, and not only the selected one.
+        are_marked: bool,
+        /// What to say after it.
+        success: String,
+    },
+    /// Shows which files are being deleted, and asks about subvolumes.
+    Deletion {
+        deletion: Deletion,
+        /// What to say after it.
+        success: String,
+    },
+    /// Shows why files couldn't be deleted: where that happened, and what is the matter.
+    DeletionError(Vec<u8>, String),
 }
 
 /// How far text or a list is scrolled in one direction, in lines or columns.
@@ -206,6 +227,11 @@ pub struct Browser {
     message: Option<(String, Instant)>,
 }
 
+/// Whether the files of the filesystem are below something special with this name.
+fn contains_files(name: &[u8]) -> bool {
+    matches!(name, b"\0DATA" | b"\0UNREACHABLE")
+}
+
 /// The part of a path that is below the root of the filesystem, or None if it doesn't lead to a
 /// file.
 ///
@@ -214,8 +240,7 @@ fn file_names<'a, 'b>(names: &'a [&'b [u8]]) -> Option<&'a [&'b [u8]]> {
     let Some(last_special) = names.iter().rposition(|name| is_special(name)) else {
         return Some(names);
     };
-    let has_files = matches!(names[last_special], b"\0DATA" | b"\0UNREACHABLE");
-    has_files.then(|| &names[last_special + 1..])
+    contains_files(names[last_special]).then(|| &names[last_special + 1..])
 }
 
 /// The path at which a program finds a file, or None if the item isn't one.
@@ -492,6 +517,69 @@ impl Browser {
         data.start_rebuild();
     }
 
+    /// Asks whether to delete files. `are_marked` and `success` are as in [`Popup::Delete`].
+    fn ask_to_delete(&mut self, data: &Datasets, targets: Vec<Target>, are_marked: bool, success: String) {
+        let fs_path = Path::new(OsStr::from_bytes(&data.main.fs_path));
+        let plan = if data.main.fs_id == [0; 16] {
+            Err("the export doesn't say which filesystem it is from".to_string())
+        } else {
+            open_top_level(fs_path, data.main.fs_id).and_then(|root| Plan::new(root, targets))
+        };
+        match plan {
+            Ok(plan)   => self.popup = Some(Popup::Delete { plan, are_marked, success }),
+            Err(error) => self.show_message(format!("Cannot delete: {error}")),
+        }
+    }
+
+    fn delete_selected(&mut self, data: &Datasets) {
+        let Some(item) = self.selected() else {
+            self.show_message("Nothing to delete.");
+            return;
+        };
+        let name = printed_name(data.name(item));
+        match selected_target(data, item) {
+            Some(target) => self.ask_to_delete(data, vec![target], false, format!("Deleted {name}.")),
+            None         => self.show_message(format!("Cannot delete special node {name}.")),
+        }
+    }
+
+    fn delete_marked(&mut self, data: &Datasets) {
+        match marked_targets(&data.main) {
+            Err(name) => self.show_message(format!("Cannot delete special node {}.", printed_name(&name))),
+            Ok(targets) if targets.is_empty() => self.show_message("No marks"),
+            Ok(targets) => {
+                self.show_marks(data);
+                let plural = if targets.len() == 1 { "" } else { "s" };
+                let success = format!("Deleted {} item{plural}.", targets.len());
+                self.ask_to_delete(data, targets, true, success);
+            }
+        }
+    }
+
+    /// If files were being deleted and that has ended, takes them out of the data and returns true.
+    /// Then the caller must replace the workers, because they don't know that yet.
+    pub fn finish_deletion(&mut self, data: &mut Datasets) -> bool {
+        let Some(Popup::Deletion { deletion, success }) = &mut self.popup else {
+            return false;
+        };
+        let Some(outcome) = deletion.outcome() else {
+            return false;
+        };
+        let success = mem::take(success);
+        data.main.evict(&outcome.deleted, &self.rules);
+        self.popup = outcome.error.map(|(path, message)| Popup::DeletionError(path, message));
+        self.refresh(data);
+        if self.popup.is_none() {
+            self.show_message(success);
+        }
+        true
+    }
+
+    /// Whether files are being deleted, so that [`Self::finish_deletion`] should be called often.
+    pub fn is_deleting(&self) -> bool {
+        matches!(self.popup, Some(Popup::Deletion { .. }))
+    }
+
     fn sort_by(&mut self, key: SortKey) {
         self.is_reversed = self.sort_key == key && !self.is_reversed;
         self.sort_key = key;
@@ -594,6 +682,8 @@ impl Browser {
                     Err(error) => self.show_message(format!("Cannot start live sampling: {error}")),
                 }
             }
+            Key::Char('d') => self.delete_selected(data),
+            Key::Char('D') => self.delete_marked(data),
             Key::Char('O') => self.popup = Some(Popup::ExportFormat),
             Key::Char('y') if data.live.as_ref().is_some_and(|live| live.is_auto_mounted) => {
                 self.show_message("Clipboard copy not available in auto-mount mode");
@@ -650,21 +740,53 @@ impl Browser {
         }
     }
 
-    fn handle_format_key(&mut self, key: Key) -> Option<Request> {
-        let format = match key {
-            Key::Char('j') => ExportFormat::Json,
-            Key::Char('b') => ExportFormat::Binary,
-            Key::Char('d') => ExportFormat::Du,
-            Key::Char('h') => ExportFormat::Human,
-            Key::Char('q') | Key::Escape => {
+    /// Handles a key while there is a popup.
+    fn handle_popup_key(&mut self, key: Key) -> Option<Request> {
+        let is_yes = key == Key::Char('Y');
+        let is_cancel = matches!(key, Key::Char('q') | Key::Escape);
+        match self.popup.as_mut()? {
+            Popup::ExportFormat => {
+                let format = match key {
+                    Key::Char('j') => ExportFormat::Json,
+                    Key::Char('b') => ExportFormat::Binary,
+                    Key::Char('d') => ExportFormat::Du,
+                    Key::Char('h') => ExportFormat::Human,
+                    _ if is_cancel => {
+                        self.popup = None;
+                        self.show_message("Export cancelled.");
+                        return None;
+                    }
+                    _ => return None,
+                };
                 self.popup = None;
-                self.show_message("Export cancelled.");
-                return None;
+                return Some(Request::Export(format));
             }
-            _ => return None,
-        };
-        self.popup = None;
-        Some(Request::Export(format))
+            Popup::Restart => {
+                self.popup = None;
+                if is_yes {
+                    return Some(Request::Restart);
+                }
+                self.show_message("Sampling restart cancelled.");
+            }
+            Popup::Delete { .. } => {
+                let Some(Popup::Delete { plan, success, .. }) = self.popup.take() else {
+                    unreachable!("it was there above");
+                };
+                if !is_yes {
+                    self.show_message("Delete operation cancelled.");
+                    return None;
+                }
+                match plan.start() {
+                    Ok(deletion) => self.popup = Some(Popup::Deletion { deletion, success }),
+                    Err(error)   => self.show_message(format!("Cannot delete: {error}")),
+                }
+            }
+            Popup::Deletion { deletion, .. } if deletion.is_asking() => deletion.answer(is_yes),
+            Popup::Deletion { deletion, .. } if is_cancel => deletion.stop(),
+            Popup::DeletionError(..) if is_cancel => self.popup = None,
+            Popup::Deletion { .. } | Popup::DeletionError(..) => {}
+        }
+        None
     }
 
     /// Does what a key means here. Returns what the caller must do.
@@ -684,17 +806,8 @@ impl Browser {
         if data.rebuild_progress().is_some() {
             return None;
         }
-        match self.popup {
-            Some(Popup::ExportFormat) => return self.handle_format_key(key),
-            Some(Popup::Restart) => {
-                self.popup = None;
-                if key == Key::Char('Y') {
-                    return Some(Request::Restart);
-                }
-                self.show_message("Sampling restart cancelled.");
-                return None;
-            }
-            None => {}
+        if self.popup.is_some() {
+            return self.handle_popup_key(key);
         }
         let mut request = None;
         match self.mode {

@@ -80,6 +80,9 @@ pub fn run(
             if data.takes_samples() || data.rebuild_progress().is_some() {
                 next_draw = Some(Instant::now() + interval);
             }
+            if browser.is_deleting() {
+                next_draw = Some(Instant::now() + Duration::from_millis(50));
+            }
         }
 
         let end = if data.rebuild_progress().is_some() { Some(Instant::now()) } else { next_draw };
@@ -114,6 +117,10 @@ pub fn run(
             }
         }
 
+        if browser.finish_deletion(data) {
+            sampler.replace_workers(data)?;
+            next_draw = Some(Instant::now());
+        }
         if data.rebuild_progress().is_some() {
             data.continue_rebuild(browser.rules());
             if data.rebuild_progress().is_none() {
