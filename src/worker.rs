@@ -12,6 +12,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Instant;
 
+use nix::sys::prctl;
+
 use crate::btrfs::{self, Chunk, Device, DeviceExtent, Failure, TOP_LEVEL, chunk_flags};
 use crate::disk_map;
 use crate::protocol::{Message, Sample, Use};
@@ -275,6 +277,8 @@ fn send_samples(fs_path: &Path, physical: bool, seed: u32, out: &mut File) -> Re
 /// are chosen from the space of all devices, and otherwise from what btrfs makes from them. The
 /// same `seed` chooses the same places as long as the chunks stay the same.
 pub fn run(fs_path: &Path, physical: bool, seed: u32) -> io::Result<()> {
+    // It would be "exe", because that is the last part of the path that started this process
+    prctl::set_name(c"btdu")?;
     // Rust's own standard output would write parts of messages at a time
     let mut out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     let result = match send_samples(fs_path, physical, seed, &mut out) {

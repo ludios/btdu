@@ -1,11 +1,11 @@
 //! Takes samples: starts workers, adds what they find to the data, and knows when to stop.
 
-use std::env;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -270,13 +270,12 @@ impl Sampler {
     /// Starts one worker for each of `seeds`.
     fn start_workers(&mut self, main: &Dataset<Main>, seeds: &[u32]) -> Result<(), String> {
         for seed in seeds {
-            let worker = env::current_exe().and_then(|program| {
-                let mut command = Command::new(program);
-                command.args(["--subprocess", "--seed", &seed.to_string()]);
-                command.args(main.physical.then_some("--physical")).arg("--").arg(OsStr::from_bytes(&main.fs_path));
-                Worker::start(&mut command)
-            });
-            self.workers.push(worker.map_err(|error| format!("Can't start a sampling process: {error}"))?);
+            // This is the same program even if another version has replaced its file
+            let mut command = Command::new("/proc/self/exe");
+            command.arg0("btdu").args(["--subprocess", "--seed", &seed.to_string()]);
+            command.args(main.physical.then_some("--physical")).arg("--").arg(OsStr::from_bytes(&main.fs_path));
+            let worker = Worker::start(&mut command).map_err(|error| format!("Can't start a sampling process: {error}"));
+            self.workers.push(worker?);
         }
         Ok(())
     }
