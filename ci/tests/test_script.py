@@ -1777,7 +1777,7 @@ def test_compression_zstd():
     machine.succeed("mount -o compress=zstd /dev/vdb /mnt/btrfs")
 
     # Create compressible data (zeros compress well)
-    machine.succeed("dd if=/dev/zero of=/mnt/btrfs/compressible.dat bs=1M count=1")
+    machine.succeed("dd if=/dev/zero of=/mnt/btrfs/compressible.dat bs=1M count=50")
     machine.succeed("sync")
 
     # Run btdu and verify it handles compressed files
