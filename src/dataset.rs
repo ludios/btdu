@@ -461,7 +461,7 @@ impl<D> Dataset<D> {
         self.group_nodes[group.path_range()].iter().all(|node| self.is_marked(node.expect("the group is linked")))
     }
 
-    /// Adds samples of a linked group to those of the marked items.
+    /// Adds new samples of a linked group to those of the marked items, if these were asked for.
     fn count_marked(&mut self, id: GroupId<D>, data: &SampleData) {
         if let Some(mut sum) = self.marked_exclusive.take() {
             if self.is_marked_exclusive(&self.groups[id]) {
@@ -621,8 +621,8 @@ impl<D> Dataset<D> {
             self.link(id);
             self.groups[id].data = data;
             self.change_totals(id, &data, Change::Add);
-            self.count_marked(id, &data);
         }
+        self.marked_exclusive.take();
         self.rebuilt_groups = Some(done + step).filter(|&done| done < self.groups.len());
     }
 

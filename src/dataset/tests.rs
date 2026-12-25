@@ -230,6 +230,7 @@ impl Model {
             };
             let exclusive: usize = self.groups.iter().filter(is_marked).map(|group| group.samples.len()).sum();
             assert_eq!(totals.get(SampleType::Exclusive).samples, exclusive as u64, "{context}");
+            assert_eq!(*totals.get(SampleType::Exclusive), data.count_marked_exclusive(), "{context}");
         }
     }
 }
@@ -327,6 +328,7 @@ fn run(seed: u32) -> [usize; 5] {
                 history += &format!("rebuild {rules:?}; ");
                 data.start_rebuild();
                 while data.rebuild_progress().is_some() {
+                    data.marked_totals();
                     data.continue_rebuild(&rules);
                 }
                 for group in &mut model.groups {
