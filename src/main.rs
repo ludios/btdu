@@ -21,8 +21,6 @@ mod names;
 mod options;
 mod path_set;
 mod paths;
-#[cfg(test)]
-mod probe;
 mod protocol;
 mod random;
 #[cfg(test)]
