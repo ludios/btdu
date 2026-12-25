@@ -5,6 +5,19 @@ use std::iter;
 
 use crate::arena::{Arena, Id};
 
+/// Whether a name stands for something else than a file.
+pub fn is_special(name: &[u8]) -> bool {
+    name.first() == Some(&0)
+}
+
+/// Appends a name to `out` as the interface shows it: special names in angle brackets.
+pub fn print_name(name: &[u8], out: &mut Vec<u8>) {
+    match name.strip_prefix(b"\0") {
+        Some(special) => out.extend([b"<", special, b">"].concat()),
+        None          => out.extend(name),
+    }
+}
+
 /// Up to this many bytes of a name are stored in the node itself.
 const INLINE: usize = 23;
 
@@ -112,6 +125,7 @@ impl<D, T> NameTree<D, T> {
 
     /// Makes a node that knows its parent, but that the parent's children don't include.
     pub fn add_unlisted(&mut self, parent: NodeId<D, T>, name: &[u8], data: T) -> NodeId<D, T> {
+        assert!(!name.is_empty() && !name.contains(&b'/'), "{name:?} can't be the name of a file");
         let mut bytes = [0; INLINE];
         let mut length = name.len() as u8;
         if name.len() <= INLINE {
@@ -131,7 +145,6 @@ impl<D, T> NameTree<D, T> {
     where
         T: Default,
     {
-        assert!(!name.is_empty() && !name.contains(&b'/'), "{name:?} can't be the name of a file");
         let mut last = None;
         for child in self.children(parent) {
             if self.name(child) == name {
@@ -202,19 +215,6 @@ impl<D, T> NameTree<D, T> {
             .filter(|name| !name.is_empty())
             .map(|name| 1 + name.len() + usize::from(is_special(name)))
             .sum()
-    }
-}
-
-/// Whether a name stands for something else than a file.
-pub fn is_special(name: &[u8]) -> bool {
-    name.first() == Some(&0)
-}
-
-/// Appends a name to `out` as the interface shows it: special names in angle brackets.
-pub fn print_name(name: &[u8], out: &mut Vec<u8>) {
-    match name.strip_prefix(b"\0") {
-        Some(special) => out.extend([b"<", special, b">"].concat()),
-        None          => out.extend(name),
     }
 }
 
