@@ -64,7 +64,11 @@ fn export(data: &Datasets, format: ExportFormat, seen_as: bool, path: Option<&Pa
             .and_then(|mut file| write(&mut file))
             .map_err(|error| format!("Can't write '{}': {error}", path.display()));
     }
-    write(&mut io::stdout().lock()).map_err(|error| format!("Can't write to standard output: {error}"))
+    match write(&mut io::stdout().lock()) {
+        // For example, `head` has read enough
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result.map_err(|error| format!("Can't write to standard output: {error}")),
+    }
 }
 
 /// Imports the file to compare with, and warns if comparing makes little sense.
