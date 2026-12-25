@@ -294,7 +294,7 @@ SESSION = "btdu"
 def start_interface(args):
     """Start btdu in a terminal. Ends any earlier one."""
     machine.execute(f"tmux kill-session -t {SESSION}")
-    machine.succeed(f"tmux new-session -d -s {SESSION} -x 100 -y 30 'btdu {args}; echo BTDUEXIT:$?; sleep 60'")
+    machine.succeed(f"tmux new-session -d -s {SESSION} -x 100 -y 30 'btdu --wait-for-subprocesses {args}; echo BTDUEXIT:$?; sleep 60'")
 
 
 def press(key):
