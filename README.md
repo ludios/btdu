@@ -59,18 +59,14 @@ Use cases
   Using `--compare`, btdu can compare current disk usage against a previously exported baseline, showing what has grown or shrunk. This helps identify active space consumers (files or directories that are *accumulating* data) rather than just showing what currently uses the most space. Useful for finding runaway logs, growing caches, or verifying that cleanup operations had the intended effect.
 
 
-Installation
-------------
+This fork
+---------
 
-<a href="https://repology.org/project/btdu/versions"><img align="right" src="https://repology.org/badge/vertical-allrepos/btdu.svg" alt="Packaging status" title="Packaging status"></a>
+This is a fork of [Vladimir Panteleev's btdu](https://github.com/CyberShadow/btdu), which is written in D, ported to Rust. Packages of distributions, and [the releases there](https://github.com/CyberShadow/btdu/releases), are the original program. The differences that matter most:
 
-btdu can be installed in one of the following ways:
-
-- Via package manager, if it is packaged by your distribution (see on the right).
-- Download a static binary from [the releases page](https://github.com/CyberShadow/btdu/releases)
-  or [the latest CI run](https://github.com/CyberShadow/btdu/actions?query=branch%3Amaster).
-- Using Nix: `nix run github:CyberShadow/btdu` (or `nix profile install github:CyberShadow/btdu` for permanent installation).
-- Clone this repository and build from source (see below).
+- It loads and exports large files up to a hundred times faster, needs less memory, and takes more samples per second.
+- It doesn't import JSON exports, only binary ones (`.btdu`).
+- Deleting is more careful: it never follows a symbolic link and never enters another filesystem, and the displayed sizes are right even if an error stops it.
 
 
 Building
@@ -80,27 +76,17 @@ Building
 
 If you have [Nix](https://nixos.org/) installed with flakes enabled:
 
-    nix build github:CyberShadow/btdu
-
-Or from a local clone:
-
     nix build
 
-The binary will be available at `./result/bin/btdu`.
+The binary will be available at `./result/bin/btdu`. For a static binary, build `.#btdu-static-x86_64`, `.#btdu-static-aarch64` or `.#btdu-static-armv6l`.
 
-For development, use `nix develop` to enter a shell with all dependencies available, then build with `dub build`:
+### Using Cargo
 
-    nix develop -c dub build
+With Rust 1.89 or later:
 
-### Manual build
+    cargo build --release
 
-1. Install [a D compiler](https://dlang.org/download.html).
-2. Install [Dub](https://github.com/dlang/dub), if it wasn't included with your D compiler.
-3. Install `libncursesw5-dev`, or your distribution's equivalent package.
-4. Run `dub build -b release`
-
-Note: not all software distributions package a compatible version of all necessary dependencies.
-Success is not guaranteed; please use the Nix build method if you encounter issues.
+The binary will be available at `./target/release/btdu`. It doesn't need any libraries besides libc. `btdu --man` prints the man page.
 
 
 Usage
@@ -137,12 +123,12 @@ In `--expert` mode, four size columns are displayed (represented, distributed, e
 
 In `--compare` mode, a delta column is displayed showing size changes:
 
-    # btdu --headless --compare=baseline.json --max-time=30s /mnt/btrfs
+    # btdu --headless --compare=baseline.btdu --max-time=30s /mnt/btrfs
 
 For automated invocations or scripting, combine with `--export` to save results to a file that can later be viewed in the UI:
 
-    # btdu --headless --export=results.json --max-time=10m /mnt/btrfs
-    $ btdu --import results.json
+    # btdu --headless --export=results.btdu --max-time=10m /mnt/btrfs
+    $ btdu --import results.btdu
 
 ### Sampling options
 
@@ -158,6 +144,8 @@ See [CONCEPTS.md](CONCEPTS.md) for more information about btdu / btrfs concepts,
 
 You can delete the selected file or directory from the filesystem by pressing <kbd>d</kbd> then <kbd>⇧ Shift</kbd><kbd>Y</kbd>. This will recursively delete the file or directory shown as "Full path". While viewing an import, this deletes from the same filesystem, whose top-level subvolume must be mounted at the path recorded in the export. This doesn't work with old exports, which don't have the filesystem's UUID.
 
+Before btdu deletes a subvolume, also one inside the directory that you chose, it asks again; any other answer than yes ends the deletion there. It doesn't enter other filesystems that are mounted below. Deleting needs Linux 5.6 or newer.
+
 When deleting files from btdu, the displayed statistics are updated to reflect the deletion accurately. However, deleting files externally during a btdu run will skew the displayed metrics; press <kbd>⇧ Shift</kbd><kbd>R</kbd> to restart sampling and obtain fresh results.
 
 ### Marking
@@ -170,21 +158,23 @@ Press <kbd>*</kbd> to invert marks on the current screen.
 
 In [`--expert` mode](CONCEPTS.md#size-metrics), btdu will show the total exclusive size of (i.e. how much would be freed by deleting) the marked items it the top status bar.
 
-Marks are saved in exported `.json` files; a boolean field named `"mark"` will be present on marked nodes.
+Marks are saved in exported `.btdu` and `.json` files. In JSON, a boolean field named `"mark"` will be present on marked nodes.
 
 ### Import and export
 
 Press <kbd>⇧ Shift</kbd><kbd>O</kbd> to save an export file during an interactive session; alternatively, pass `--export=FILENAME` to do so automatically on exit.
 
-Exports can be loaded with `--import`. Then, specify a file name instead of the filesystem path to sample.
+Binary exports can be loaded with `--import`. Then, specify a file name instead of the filesystem path to sample.
 
 While viewing an import, press <kbd>⇧ Shift</kbd><kbd>R</kbd> to start live sampling of the same filesystem (it must be mounted at the path recorded in the export); the imported statistics are replaced by live samples.
 
-btdu supports two re-importable export formats:
+btdu supports these export formats:
 
-- **Binary** (`.btdu`): Compact, efficient format that preserves all sampling data losslessly. The binary format always contains complete data regardless of `--expert` mode; the `--expert` flag is specified at import time to control whether expert metrics are displayed (which uses more memory). Recommended for backups and comparisons.
+- **Binary** (`.btdu`): Compact, efficient format that preserves all sampling data losslessly. The binary format always contains complete data regardless of `--expert` mode; the `--expert` flag is specified at import time to control whether expert metrics are displayed (which uses more memory). This is the only format that btdu can load again.
 
 - **JSON** (`.json`): Text-based format that can be processed by external tools and scripts. With `--expert`, the JSON output is larger as it captures additional sampling statistics. Without `--expert`, only basic metrics are included.
+
+- **Text** (`.txt`): The same tree as in headless mode, for people.
 
 The format is auto-detected from the file extension, or can be specified explicitly with `--export-format`.
 
@@ -192,7 +182,7 @@ For a more portable (but less detailed) export, use `--du`; the resulting file s
 
 ### Comparing
 
-Use `--compare=BASELINE` to compare against a previously exported baseline (in JSON or binary format). btdu will show size deltas instead of absolute sizes, making it easy to see what has grown or shrunk.
+Use `--compare=BASELINE` to compare against a previously exported baseline (in binary format). btdu will show size deltas instead of absolute sizes, making it easy to see what has grown or shrunk.
 
 For the most accurate comparisons, use deterministic sampling parameters: `-j1` (single process) and `--max-samples` (rather than `--max-time`). Use the same parameters when creating both exports being compared.
 

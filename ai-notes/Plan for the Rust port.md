@@ -154,12 +154,12 @@ Add to this list before you accept another difference.
 | 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | done |
 | 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | done |
 | 8 | Deletion | `ui/deletion.d` | done |
-| 9 | Switch to Rust | | |
+| 9 | Switch to Rust | | done |
 | 10 | Fix the copied bugs | | |
 
 ### 1. Tools for comparing
 
-In `port/`, which step 9 deletes. Each script says at the top how to use it.
+In `port/`, which step 9 deleted; f1ffa745598c still has it. Each script says at the top how to use it.
 
 - **The D program** is the reference: commit 195a9c92f1ea with `port/reference.patch`, which has the accepted differences. Make it with `git clone --shared . DIR && cd DIR && git checkout 195a9c92f1ea && git apply …/port/reference.patch && nix build`. If a later commit changes the D code, update the commit here and port the change (debd5d2cc3bc didn't need that, because it only changes builds with `debug(check)`). Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
 - `gen.py` writes a random `.btdu` file, and `btdufile.py` reads and writes the format independently of both programs.
@@ -245,6 +245,8 @@ The result, while other programs kept the computer busy:
 
 - One worker, 300,000 samples, `--expert`: 60,182 groups in the Rust program, of which 25 aren't in the D program's export, because files changed in the meantime. D needed 17 s and 81 MiB, Rust 16 s and 63 MiB.
 - 8 workers, 20 s: D took 669,000 samples, Rust 1,689,000; with `--physical`, 1,702,000 and 2,921,000. Of 14,430 items with at least 50 samples, the sizes differed by 0.45 standard errors in the median, by 1.3 or less for 95%, and by 0.1% of the filesystem at most.
+
+Then the comparison in the VM went through all of the integration tests: 58 filesystems, without a difference.
 
 In the VM, `test_deletion_while_sampling` covers what needs root. The unit tests in `src/deletion/tests.rs` delete real files, and subvolumes if `/tmp` is on btrfs.
 

@@ -143,38 +143,33 @@ AskUserQuestion: if not requesting permission or what the user saw or did, try t
 
 # This fork
 
-This repository is the user's fork of upstream btdu (github.com/CyberShadow/btdu; the remote `origin`), a sampling disk usage profiler for btrfs, written in D. The fork's work is on `prime`; the D is being ported to Rust.
+This repository is the user's fork of upstream btdu (github.com/CyberShadow/btdu; the remote `origin`), a sampling disk usage profiler for btrfs. Upstream is written in D. The fork's branch `prime` was ported to Rust in 2026-12, and doesn't follow upstream any more. Commit f1ffa745598c still has the D code in `source/`, to look up what the original does.
 
 # Project map
 
-`CONCEPTS.md` explains what btdu measures (logical and physical space, size metrics, and so on). `ARCHITECTURE.md` explains the design: subprocesses take the samples, and the main process puts them in a tree. Its list of the files in `source/btdu/` still has `browser.d`, which is now in `ui/`, and leaves out these:
+`CONCEPTS.md` explains what btdu measures (logical and physical space, size metrics, and so on). `ARCHITECTURE.md` explains the design, and has a list of the source files.
 
-- `binexp.d`: the binary export format (`.btdu`). The other formats are in `impexp.d`.
-- `mount.d`: checks of the filesystem to sample, and `--auto-mount`.
-- `runstate.d`: the limits, seeds and restarts of a live sampling run.
-- `ui/curses.d` (the ncurses wrapper), `ui/deletion.d` (deleting files from the interface) and `ui/pathabbrev.d` (shortening paths).
-
-`ci/tests/test_script.py` is the integration test, which runs btdu in a NixOS VM. `flake.nix` has the packages, the static builds that upstream releases, the checks, and a NixOS module for periodic scans.
+`ci/tests/test_script.py` is the integration test, which runs btdu in a NixOS VM. `recorded/` has the expected output and screens for an example; `RECORD=1 cargo test recorded` replaces them, and `git diff` shows what changed. `flake.nix` has the packages, the checks, and a NixOS module for periodic scans.
 
 # Before committing
 
-Run the unit tests, which takes seconds:
+Run the unit tests and the linter, which takes seconds:
 
-	nix develop -c dub test
+	cargo test && cargo clippy --all-targets
 
-Before committing a change to the code, the tests or the nix files, also build the package and run the integration test:
+Before committing a change to the code, the tests or the nix files, also build the package, run the unit tests on 32 bits, and run the integration test:
 
-	nix build --no-link -L
+	nix build --no-link -L . .#checks.x86_64-linux.{clippy,unittests-32bit}
 	d=$(mktemp -d /tmp/btdu-vm.XXXXXX) && nix build .#checks.x86_64-linux.integration.driver -o $d/driver &&
 		(cd $d && XDG_RUNTIME_DIR=$d ./driver/bin/nixos-test-driver > log 2>&1); echo "exit status $?, log in $d/log"
 
-`nix flake check`, which upstream's CI runs, has the same integration test, but the nix sandbox on xclank can't use KVM: the test took 10 minutes there, and 4 minutes when run as above (2026-12). The btdu in the integration test has the `debug(check)` assertions on; the unit tests are built without them. CI also builds static packages (`.#btdu-static-x86_64`, `.#btdu-static-aarch64` and `.#btdu-static-armv6l`), which these commands don't build.
+The package uses the Rust of nixpkgs, which can be older than the `cargo` on this machine.
 
-The VM is the only place where agents can test sampling: btdu needs root to sample, and `sudo` doesn't work for agents, so they can't run `ci/tests/manual-test-script.sh`. Without root or a terminal, btdu can still show a JSON or binary export: `btdu --headless --import FILE`.
+`nix flake check`, which CI runs, has the same integration test, but the nix sandbox on xclank can't use KVM: the test took 10 minutes there, and 4 minutes when run as above (2026-12). The btdu in the integration test panics if a calculation overflows. CI also builds static packages (`.#btdu-static-x86_64`, `.#btdu-static-aarch64` and `.#btdu-static-armv6l`), which these commands don't build.
+
+The VM is the only place on this machine where agents can test sampling: btdu needs root to sample, and `sudo` doesn't work for agents, so they can't run `ci/tests/manual-test-script.sh`. Without root or a terminal, btdu can still show a binary export: `btdu --headless --import FILE`.
 
 Nix ignores files that git doesn't track. So to test a change that adds a file, run these commands in a `git clone --shared` copy, after applying your patch there with `git apply --index`.
-
-`dub test` leaves the test binary `btdu-test-application` in the top directory. `.gitignore` doesn't list it; don't commit it.
 
 # Using git safely
 

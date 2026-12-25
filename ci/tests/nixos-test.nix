@@ -1,12 +1,7 @@
-# `skippedTests` are the names of functions in test_script.py.
-{ lib, pkgs, btdu, skippedTests ? [ ] }:
+{ testers, btdu }:
 
-pkgs.testers.nixosTest {
+testers.nixosTest {
   name = "btdu-integration";
-
-  meta = with lib.maintainers; {
-    maintainers = [ ];
-  };
 
   nodes.machine = { config, pkgs, ... }: {
     # Enable btrfs module
@@ -22,5 +17,5 @@ pkgs.testers.nixosTest {
     };
   };
 
-  testScript = "SKIPPED_TESTS: list[str] = ${builtins.toJSON skippedTests}\n\n" + builtins.readFile ./test_script.py;
+  testScript = builtins.readFile ./test_script.py;
 }

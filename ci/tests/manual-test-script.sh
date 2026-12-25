@@ -14,7 +14,7 @@ set -eEuo pipefail
 if [[ ! -v BTDU_IN_UNSHARE ]] ; then
 
     echo -e "${BLUE}Building btdu...${NC}"
-    dub build --build=checked
+    cargo build
 
     echo -e "${BLUE}Entering mount namespace...${NC}"
 
@@ -179,4 +179,4 @@ echo ""
 
 # Execute btdu with sudo, passing through all script arguments
 # Using exec ensures the namespace dies when btdu exits, cleaning up everything
-exec ./btdu "$@" /mnt/btdu-test
+exec target/debug/btdu "$@" /mnt/btdu-test

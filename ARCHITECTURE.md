@@ -1,21 +1,53 @@
 ## Overview
 
-btdu collects data using sub-processes. 
-Each subprocess is started with its own random sub-seed, which then prints results to its standard output. 
-The main process collects data from subprocesses, and arranges it into a tree.
+btdu takes samples in worker processes, one for each CPU by default. Each worker has a random seed of its own, chooses places in the space, asks btrfs who uses them, and writes what it finds to its standard output. The main process reads that, and arranges the samples in a tree.
 
 ## Source layout
 
-- `alloc.d` - Memory allocation utility code.
-- `browser.d` - The ncurses-based user interface.
-- `common.d` - Small module with common definitions.
-- `impexp.d` - Import/export code.
-- `main.d` - Entry point and event loop.
-- `paths.d` - Implements a trie for efficiently storing paths and associated hierarchical data.
-- `proto.d` - Describes the protocol used between the main process and subprocesses.
-- `sample.d` - The main loop for subprocesses. Performs sample acquisition.
-- `state.d` - Global variables.
-- `subproc.d` - Code to manage subprocesses from the main process.
+The program:
+
+- `main.rs`: does what the options ask for.
+- `options.rs`: the command line, and the man page.
+- `interface.rs`: the main loop with the interactive interface.
+- `browser.rs`: what the user looks at, and what each key does. `browser/draw.rs` draws it, `browser/explain.rs` has the explanations of special items, and `browser/targets.rs` finds what to delete.
+
+Taking samples:
+
+- `sampler.rs`: starts the workers, reads what they send, and knows the limits.
+- `worker.rs`: what a worker process does.
+- `protocol.rs`: the messages from a worker to the main process.
+- `btrfs.rs`: the ioctls.
+- `mount.rs`: checks of the filesystem to sample, and `--auto-mount`.
+- `random.rs`: random numbers.
+
+The data:
+
+- `dataset.rs`: the groups of samples and the tree.
+- `comparison.rs`: a dataset together with the baseline of `--compare`.
+- `names.rs`, `paths.rs`, `path_set.rs`: names, paths, and sets of paths.
+- `samples.rs`: numbers of samples, durations and offsets.
+- `rules.rs`: `--prefer` and `--ignore`.
+- `estimate.rs`: how exact the results are.
+- `disk_map.rs`: the map of the disk.
+- `arena.rs`: storage that hands out ids.
+
+Files:
+
+- `binary.rs`: the `.btdu` format, which can be imported again. `encoding.rs` has the numbers and strings in it.
+- `json.rs`: the JSON export.
+- `text.rs`: the export for people, and the one in the format of du(1).
+
+The terminal:
+
+- `terminal.rs`: the terminal, keys and the clipboard.
+- `wand.rs`: draws text on a grid of characters.
+- `abbreviate.rs`: shortens paths in a list.
+- `units.rs`: prints and parses sizes and durations.
+- `signals.rs`: signals that the main loop handles.
+
+Deleting: `deletion.rs`.
+
+The integration test, `ci/tests/test_script.py`, runs btdu on real filesystems in a virtual machine. `recorded/` has the output and the screens for an example, which `recorded.rs` compares with the current ones.
 
 ## Design decisions
 
@@ -25,11 +57,35 @@ Here are a few potential questions about decisions made when writing btdu, which
 
 Many users who would like to use btdu have probably already used ncdu. Mimicking a familiar user interface allows the users to be immediately productive in the new software. Since btdu aims to be a tool which solves problems, as opposed to creating them, removing the obstacle of learning a new user interface was seen as a non-negligible benefit.
 
-### Why sub-processes and not threads?
+### Why processes and not threads?
 
-To collect data, btdu issues ioctls to the kernel. These ioctls can take a very long time to execute, and are non-interruptible. The main reason why this becomes an issue is that D's garbage collector, which operates according to a stop-the-world model, needs to suspend all threads for it to scan reachable objects. Threads executing ioctls can only be "suspended" once the ioctl finishes - even though no userspace code is executed during the ioctl, the signal is still processed only after the ioctl returns. This means that a GC cycle will last for as long as the longest ioctl, which can take up to a few seconds. As the UI is not redrawn or can process keyboard input during this time, this would make it unpleasantly unresponsive.
+To collect data, btdu issues ioctls to the kernel. They can take seconds, and nothing can interrupt them. A process that has a thread in such an ioctl doesn't end before the ioctl does, so after quitting, the user would have to wait for the shell. A worker process can be left alone instead: it ends when it can.
 
-There are some other, similar but less obvious reasons, such as allowing the user to instantly exit back to the shell even though an ioctl would otherwise need to take a few more seconds to finish.
+It also makes it simple to pause the workers (SIGSTOP), and to replace them when the user restarts the sampling.
+
+### Why are the samples in groups?
+
+btdu counts data that several files share only once, so it has to choose the file that represents it. The user can change that choice at any time with rules, and deleting the file changes it too. So a sample isn't added to the tree directly. All samples of data that is used by the same files, at the same paths, form a group, and what the tree says about a file is computed from the groups that lead to it. When a rule changes, the tree is computed again. When files are deleted, only the groups that had them are changed.
+
+The total of a directory is stored as soon as it has several items, because adding it up again for each screen would be slow. A node without a stored total adds up what is below it.
+
+Nodes of the tree are never removed one at a time: a restart keeps them, with their marks, and only removes the groups.
+
+### Why ids and not references?
+
+Nodes, groups and paths refer to each other in both directions, and there are millions of them. They are in vectors, and refer to each other by their position, in 4 bytes. The type of an id says which vector and which dataset it belongs to, so that an id of the baseline can't be used on the main dataset by mistake.
+
+The interface doesn't remember ids but paths, and looks them up again when the data has changed.
+
+### How does btdu avoid deleting the wrong files?
+
+What the interface shows can be old, or come from a file that somebody else made. So:
+
+- The names of files in an import can't be `..`, empty, or contain a `/`.
+- btdu opens the top-level subvolume once, checks that it is the filesystem that the samples are from, and finds everything else from there. It never follows a symbolic link and never enters another filesystem that is mounted below. (This is what `openat2` is for.)
+- It looks at the disk before it asks the user, to say what is a directory. If a file has become a directory after that, it stops.
+- It asks again for each subvolume, because deleting one takes all of its files at once.
+- What is gone is taken out of the data, also if an error stopped the deletion.
 
 ### Why random samples and not some even / predictable order?
 
