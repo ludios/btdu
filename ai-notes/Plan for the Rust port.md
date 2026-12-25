@@ -24,7 +24,7 @@ It is a machine that the user and other sessions work on, with the same kernel a
 
 - As root, write only below one new directory in `/tmp`, and remove it afterwards.
 - Only ever sample `/`. Test deletion, `--auto-mount`, and anything that writes, on filesystems that you make in image files in that directory, mounted below it. Detach the loop devices afterwards.
-- Never press `d` or `D` in a btdu that shows `/`. Give such a run a mount namespace with a read-only `/`, for example with `unshare -m`, so that a mistake can't delete anything.
+- Never press `d` or `D` in a btdu that shows `/`. Give such a run a mount namespace with a read-only `/`: `unshare -m sh -c 'mount -o remount,bind,ro / && btdu …'`. Check first that creating a file there fails.
 - Exports of `/` have private file names. Leave them on aclank, and don't copy names into the repository, commit messages or prompts for other models.
 
 ## Finished means
@@ -71,7 +71,8 @@ If a decision is missing, choose what the D program does, and add the question t
 - The last digit of a size that is exactly halfway between two printed values, and the sector (`sampleIndexToSector`) of a few extreme positions, both caused by 80-bit `real`. The positions themselves must be the same.
 - The order of rows with equal sizes in the text output, where D's sort is unstable. Break ties by name.
 - The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay. All of them are checked before anything else happens: D notices a wrong `--min-resolution` only when it knows the size of the filesystem, and an unknown extension after `--export` only at the end.
-- Sizes and durations in options are plain decimal numbers (D also takes hexadecimal ones, `inf`, and exponents). A size is rounded to whole bytes.
+- Sizes and durations in options are plain decimal numbers (D also takes hexadecimal ones, `inf`, exponents, and negative parts of a duration). A size is rounded to whole bytes, and an error if it is 2^64 or more. A duration is rounded to nanoseconds, where D rounds each part down to 100 ns.
+- Switches don't take a value (D accepts `--headless=false`).
 - Patterns after `--prefer` and `--ignore`, where doing it right takes less code: `*.log` matches `x.log.log`, `**` at the start of a pattern works (in D, such a rule never matches), and a set with an unknown or unclosed class, such as `[[:foo:]]`, ends at its first `]`.
 - Bugs that can't happen with the new data model:
 	- A file that btdu also saw as a directory counts the samples of both. The D program's release build ignores what is in the directory.

@@ -14,6 +14,7 @@ use crate::units::{parse_duration, parse_number, parse_size};
 #[command(
     name = "btdu",
     version = concat!("v", env!("CARGO_PKG_VERSION")),
+    before_help = concat!("btdu v", env!("CARGO_PKG_VERSION")),
     override_usage = "btdu [OPTIONS] PATH",
     args_override_self = true,
 )]
@@ -75,7 +76,7 @@ pub struct Options {
     pub wait_for_subprocesses: bool,
 
     /// On exit, export the collected results to the given file
-    #[arg(short = 'o', long, value_name = "PATH")]
+    #[arg(short = 'o', long, value_name = "PATH", allow_hyphen_values = true)]
     pub export: Option<PathBuf>,
 
     /// Export format (guessed from extension if not specified)
@@ -87,19 +88,19 @@ pub struct Options {
     pub export_seen_as: bool,
 
     /// Prioritize allocating representative samples in the given path
-    #[arg(long, value_name = "PATTERN")]
+    #[arg(long, value_name = "PATTERN", allow_hyphen_values = true)]
     pub prefer: Vec<OsString>,
 
     /// Deprioritize allocating representative samples in the given path
-    #[arg(long, value_name = "PATTERN")]
+    #[arg(long, value_name = "PATTERN", allow_hyphen_values = true)]
     pub ignore: Vec<OsString>,
 
     /// On exit, export represented size estimates in 'du' format to standard output
     #[arg(long)]
     pub du: bool,
 
-    /// Instead of analyzing a btrfs filesystem, read previously collected results saved with
-    /// --export from PATH
+    /// Instead of analyzing a btrfs filesystem, read previously collected results from PATH: a
+    /// binary (.btdu) file saved with --export
     #[arg(
         short = 'f',
         long,
@@ -109,8 +110,8 @@ pub struct Options {
     )]
     pub import: bool,
 
-    /// Compare against a baseline from a previously exported file
-    #[arg(short, long, value_name = "PATH", conflicts_with = "subprocess")]
+    /// Compare against a baseline from a previously exported binary (.btdu) file
+    #[arg(short, long, value_name = "PATH", conflicts_with = "subprocess", allow_hyphen_values = true)]
     pub compare: Option<PathBuf>,
 
     /// Auto-mount top-level subvolume if needed
@@ -139,7 +140,7 @@ impl Resolution {
     pub fn bytes(self, total_size: u64) -> u64 {
         match self {
             Resolution::Bytes(bytes)     => bytes,
-            Resolution::Percent(percent) => (percent * total_size as f64 / 100.0).round() as u64,
+            Resolution::Percent(percent) => (percent * total_size as f64 / 100.0) as u64,
         }
     }
 }
@@ -198,7 +199,7 @@ impl Options {
         let Some(path) = &self.export else {
             return Ok(None);
         };
-        if path == Path::new("-") {
+        if path.as_os_str() == "-" {
             return Ok(Some(Export { path: None, format: self.export_format.unwrap_or(ExportFormat::Json) }));
         }
         let Some(format) = self.export_format.or_else(|| ExportFormat::from_extension(path)) else {
@@ -292,6 +293,19 @@ mod tests {
     }
 
     #[test]
+    fn names_can_start_with_a_hyphen() {
+        let options = parse("--prefer -a --ignore -x --compare -c fs").unwrap();
+        assert_eq!((&options.prefer[0], &options.ignore[0]), (&"-a".into(), &"-x".into()));
+        assert_eq!(options.compare, Some("-c".into()));
+        assert!(!options.expert);
+    }
+
+    #[test]
+    fn the_help_has_the_version() {
+        assert!(Options::command().render_help().to_string().starts_with(concat!("btdu v", env!("CARGO_PKG_VERSION"), "\n")));
+    }
+
+    #[test]
     fn the_man_page_does_not_need_a_path() {
         assert!(parse("--man").unwrap().man);
         let mut page = Vec::new();
@@ -320,6 +334,9 @@ mod tests {
         let options = parse("--min-resolution=10% fs").unwrap();
         assert_eq!(options.min_resolution.unwrap().bytes(1000), 100);
         assert_eq!(options.min_resolution.unwrap().bytes(2000), 200);
+        // The size divided by the number of samples is a whole number, so 1.5 is as good as 1
+        let options = parse("--min-resolution=0.15% fs").unwrap();
+        assert_eq!(options.min_resolution.unwrap().bytes(1000), 1);
         let options = parse("--min-resolution=1MiB fs").unwrap();
         assert_eq!(options.min_resolution.unwrap().bytes(2000), 1 << 20);
     }
