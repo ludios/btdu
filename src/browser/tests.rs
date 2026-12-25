@@ -1,0 +1,334 @@
+use super::*;
+use crate::dataset::Dataset;
+use crate::dataset::tests::sample;
+use crate::wand::tests::drawn;
+
+/// The interface with something to show.
+struct Session {
+    browser: Browser,
+    data: Datasets,
+}
+
+impl Session {
+    /// Starts with files that have the given numbers of samples, for 1 KB each. `baseline` has the
+    /// files of the baseline, if there is one.
+    fn new(files: &[(&str, u64)], baseline: Option<&[(&str, u64)]>) -> Session {
+        fn dataset<D>(files: &[(&str, u64)]) -> Dataset<D> {
+            let mut data = Dataset::new();
+            data.fs_path = b"/mnt".to_vec();
+            data.total_size = files.iter().map(|&(_, samples)| samples * 1000).sum();
+            for &(file, samples) in files {
+                for number in 0..samples {
+                    sample(&mut data, "", &[file], number, &[]);
+                }
+            }
+            data
+        }
+        let data = Datasets { main: dataset(files), baseline: baseline.map(dataset) };
+        let mut browser = Browser::new(Vec::new());
+        browser.refresh(&data);
+        Session { browser, data }
+    }
+
+    /// Presses keys, which are characters or names. Returns the last request.
+    fn press(&mut self, keys: &str) -> Option<Request> {
+        let mut request = None;
+        for name in keys.split_whitespace() {
+            let key = match name {
+                "Space" => Key::Char(' '),
+                "Enter" => Key::Enter,
+                "Tab"   => Key::Tab,
+                "Esc"   => Key::Escape,
+                "Up"    => Key::Up,
+                "Down"  => Key::Down,
+                "Left"  => Key::Left,
+                "Right" => Key::Right,
+                "End"   => Key::End,
+                _       => Key::Char(name.parse().unwrap()),
+            };
+            request = self.browser.handle_key(key, &mut self.data);
+        }
+        request
+    }
+
+    /// The place, and the listed items: marked ones have a `+`, and the selected one a `>`.
+    fn state(&self) -> String {
+        let print = |names: &[&[u8]]| String::from_utf8(names.join(&b'/')).unwrap();
+        let place = match &self.browser.place {
+            Place::Directory(path) => format!("/{}", print(&path.iter().map(Vec::as_slice).collect::<Vec<_>>())),
+            Place::Marks { .. }    => "marks".to_string(),
+        };
+        let items = self.browser.items.iter().enumerate().map(|(index, &item)| {
+            let cursor = if self.browser.cursor == Some(index) { ">" } else { "" };
+            let mark   = if self.data.is_marked(item) { "+" } else { "" };
+            let name = match self.browser.place {
+                Place::Directory(_) => print(&[self.data.name(item)]),
+                Place::Marks { .. } => print(&self.data.path(item)),
+            };
+            format!(" {cursor}{mark}{name}")
+        });
+        let mode = if self.browser.mode == Mode::List { String::new() } else { format!(" ({:?})", self.browser.mode) };
+        format!("{place}:{}{mode}", items.collect::<String>())
+    }
+
+    fn message(&self) -> &str {
+        self.browser.message.as_ref().map_or("", |(text, _)| text)
+    }
+
+    fn finish_rebuild(&mut self) {
+        while self.data.rebuild_progress().is_some() {
+            self.data.continue_rebuild(self.browser.rules());
+        }
+        self.browser.refresh(&self.data);
+    }
+
+    fn draw(&mut self, width: i32, height: i32) -> String {
+        drawn(width, height, |wand| self.browser.draw(&self.data, wand)).join("\n")
+    }
+}
+
+const FILES: [(&str, u64); 5] = [("b/x", 1), ("b/y/1", 3), ("b/y/2", 1), ("a", 2), ("c", 7)];
+
+#[test]
+fn directories_can_be_opened_and_left() {
+    let mut session = Session::new(&FILES, None);
+    assert_eq!(session.state(), "/: >a b c");
+    session.press("Down Right");
+    assert_eq!(session.state(), "/b: >x y");
+    session.press("Down Right");
+    assert_eq!(session.state(), "/b/y: >1 2");
+    // A file has only details, and leaving them leads to the directory
+    session.press("j l");
+    assert_eq!(session.state(), "/b/y/2: (Info)");
+    session.press("Esc");
+    assert_eq!(session.state(), "/b/y: 1 >2");
+    // The selection of each directory is remembered
+    session.press("Left Up h");
+    assert_eq!(session.state(), "/: a >b c");
+    session.press("Right");
+    assert_eq!(session.state(), "/b: >x y");
+    session.press("Down Left Right");
+    assert_eq!(session.state(), "/b: x >y");
+    session.press("i");
+    assert_eq!(session.state(), "/b: x >y (Info)");
+    session.press("?");
+    assert_eq!(session.state(), "/b: x >y (Help)");
+    session.press("q");
+    assert_eq!(session.state(), "/b: x >y");
+    session.press("< <");
+    assert_eq!((session.state().as_str(), session.message()), ("/: a >b c", "Already at top-level"));
+    assert_eq!(session.press("Esc"), None);
+    assert_eq!(session.press("q"), Some(Request::Quit));
+}
+
+#[test]
+fn without_samples_there_is_nothing_to_do() {
+    let mut session = Session::new(&[], None);
+    assert_eq!(session.state(), "/:");
+    session.press("Right");
+    assert_eq!(session.message(), "Nowhere to descend into");
+    session.press("P");
+    assert_eq!(session.message(), "No item selected");
+    session.press("y");
+    assert_eq!(session.message(), "Nothing selected to copy.");
+    session.press("M");
+    assert_eq!(session.message(), "No marks");
+    session.press("Space * Down End i Esc ?");
+    assert_eq!(session.state(), "/: (Help)");
+    session.draw(80, 24);
+}
+
+#[test]
+fn items_are_sorted() {
+    let baseline = [("a", 9), ("c", 6), ("gone/z", 5)];
+    let mut session = Session::new(&FILES, Some(&baseline));
+    assert_eq!(session.state(), "/: >a b c gone");
+    for (key, message, items) in [
+        ("n", "Sorting by name (descending)", "/: gone c b >a"),
+        ("n", "Sorting by name (ascending)", "/: >a b c gone"),
+        ("s", "Sorting by size (descending)", "/: c b >a gone"),
+        ("s", "Sorting by size (ascending)", "/: gone >a b c"),
+        ("c", "Sorting by delta (descending)", "/: b c gone >a"),
+        ("t", "Sorting directories before files", "/: b gone c >a"),
+        ("c", "Sorting by delta (ascending)", "/: gone b >a c"),
+        ("t", "Not sorting directories before files", "/: >a gone c b"),
+        ("T", "Sorting by time (descending)", "/: >a b c gone"),
+    ] {
+        session.press(key);
+        assert_eq!((session.message(), session.state().as_str()), (message, items));
+    }
+    session.press("m");
+    assert_eq!(session.message(), "Not in expert mode - re-run with --expert");
+    let mut session = Session::new(&FILES, None);
+    session.press("c");
+    assert_eq!(session.message(), "Not in compare mode - re-run with --compare");
+}
+
+#[test]
+fn marks_can_be_listed_and_removed() {
+    let mut session = Session::new(&FILES, Some(&[("b/old", 1)]));
+    session.press("Space");
+    assert_eq!(session.state(), "/: +a >b c");
+    session.press("Space Up Right Down Space");
+    assert_eq!(session.state(), "/b: +old x >+y");
+    // Only the baseline has the first item
+    session.press("Up Up Space");
+    assert_eq!((session.state().as_str(), session.message()), ("/b: >+old x +y", "Cannot mark an item without samples"));
+    // The marks below a marked directory come after it, whatever the order is
+    session.press("s M");
+    assert_eq!(session.state(), "marks: >+b b/x +a");
+    // Enter goes to the directory that contains the item
+    session.press("Down Enter");
+    assert_eq!(session.state(), "/b: +y x >+old");
+    session.press("Up Up Right");
+    assert_eq!(session.state(), "/b/y: >+1 +2");
+    session.press("M Down Space");
+    assert_eq!(session.state(), "marks: +b >+a");
+    session.press("Space Space");
+    assert_eq!((session.state().as_str(), session.message()), ("/b/y: >1 2", "No more marks"));
+    session.press("* M Esc");
+    assert_eq!(session.state(), "/b/y: >+1 +2");
+    session.press("*");
+    assert_eq!(session.state(), "/b/y: >1 2");
+}
+
+#[test]
+fn rules_can_be_made_changed_and_removed() {
+    let mut data = Dataset::new();
+    data.total_size = 1000;
+    for (number, root) in ["\0DATA", "\0ERROR"].into_iter().enumerate() {
+        sample(&mut data, root, &["a", "a[1]", "long name"], number as u64, &[]);
+    }
+    let mut session = Session { browser: Browser::new(Vec::new()), data: Datasets { main: data, baseline: None } };
+    session.browser.refresh(&session.data);
+    session.press("Down P");
+    assert_eq!(session.message(), "Cannot set rule for special path");
+    session.press("Up Right I");
+    // Keys don't do anything until the tree is complete again
+    assert_eq!(session.press("q"), None);
+    assert!(session.draw(60, 12).contains("Rebuilding... 0%"));
+    session.finish_rebuild();
+    assert_eq!(session.state(), "/\0DATA: >a a[1]");
+    assert!(session.draw(60, 12).contains("║I ~  0.0   B  a\n"));
+
+    session.press("Down I");
+    session.finish_rebuild();
+    assert_eq!(session.state(), "/\0DATA: a >a[1] long name");
+    session.press("Up P");
+    session.finish_rebuild();
+    let rules: Vec<_> = session.browser.rules().iter().map(|rule| (rule.kind, rule.is_exactly(&[b"a"]))).collect();
+    assert_eq!(rules, [(RuleKind::Ignore, false), (RuleKind::Prefer, true)]);
+    session.press("P");
+    session.finish_rebuild();
+    session.press("Down I");
+    session.finish_rebuild();
+    assert!(session.browser.rules().is_empty());
+}
+
+#[test]
+fn some_keys_need_the_caller() {
+    let mut session = Session::new(&[("\0DATA/a b", 1), ("\0SYSTEM", 1)], None);
+    assert_eq!(session.press("O"), None);
+    assert!(session.draw(60, 14).contains("[b]  Binary (.btdu)"));
+    assert_eq!(session.press("s"), None);
+    assert_eq!(session.press("b"), Some(Request::Export(ExportFormat::Binary)));
+    assert_eq!(session.press("b"), None);
+    session.press("O q");
+    assert_eq!(session.message(), "Export cancelled.");
+    assert_eq!(session.press("Right y"), Some(Request::Copy(b"/mnt/a b".to_vec())));
+    assert_eq!(session.press("Left Down y"), None);
+    assert_eq!(session.message(), "Cannot copy special node path");
+    for (key, request) in [('c', Request::Abort), ('z', Request::Suspend), ('l', Request::Redraw)] {
+        assert_eq!(session.browser.handle_key(Key::Ctrl(key), &mut session.data), Some(request));
+    }
+}
+
+#[test]
+fn the_cursor_stays_visible() {
+    let files: Vec<_> = (0..20).map(|i| (format!("{i:02}"), 1)).collect();
+    let files: Vec<_> = files.iter().map(|(name, samples)| (name.as_str(), *samples)).collect();
+    let mut session = Session::new(&files, None);
+    session.press("Tab");
+    /// The names on the screen, without the two bars and the title.
+    fn names(session: &mut Session) -> Vec<String> {
+        let screen = session.draw(40, 9);
+        screen.lines().skip(2).take(6).map(|line| line.rsplit(' ').next().unwrap().to_string()).collect()
+    }
+    assert_eq!(names(&mut session), ["00", "01", "02", "03", "04", "•"]);
+    session.press("Down Down Down Down");
+    assert_eq!(names(&mut session), ["00", "01", "02", "03", "04", "•"]);
+    session.press("Down");
+    assert_eq!(names(&mut session), ["•", "02", "03", "04", "05", "•"]);
+    session.press("End");
+    assert_eq!(session.browser.cursor, Some(19));
+    assert_eq!(names(&mut session)[..2], ["•", "16"]);
+}
+
+#[test]
+fn the_screen_has_two_panels() {
+    let mut session = Session::new(&FILES, Some(&[("c", 5), ("b/y/1", 1)]));
+    session.press("Down Down Space");
+    let expected = " 1 marked item                                          [COMPARE]  [IMPORT]
+═══ Viewing: / ══════════════════════╦═══ / ════════════════════════════════
+ Welcome to btdu. You are in the     ║    +2.000 KB [    |>>  ]  a
+ hierarchy root; results will be     ║    +4.000 KB [    |>>>>] /b
+ arranged according to their block   ║+   +2.000 KB [    |>>  ]  c
+ group and profile, and then by path.║                          [and likel…
+                                     ║
+• • • more - press [i] to view  • • •║
+═══ Selected: c ═════════════════════╣
+ Represented size: ~7.000 KB ±3.248  ║
+ KB (7 samples)                      ║
+                                     ║
+ Old size:     ~5.000 KB             ║
+ New size:     ~7.000 KB             ║
+ Delta:        +2.000 KB (+40.0%)    ║
+• • • more - press [→] to view  • • •║
+ Samples: 14  Resolution: ~1.000 KB  Sharing groups: 5  Coverage: ~85.7%";
+    assert_eq!(session.draw(76, 17), expected);
+}
+
+#[test]
+fn details_have_all_metrics_and_other_paths() {
+    let mut main = Dataset::new();
+    main.expert = true;
+    main.total_size = 4 << 40;
+    main.fs_path = b"/mnt".to_vec();
+    for (number, paths) in [(1, &["a", "b", "a very long name/x"][..]), (2, &["a"]), (3, &["c"]), (4, &["a"]), (5, &["a"])] {
+        sample(&mut main, "\0DATA", paths, number, &[]);
+    }
+    let mut session = Session { browser: Browser::new(Vec::new()), data: Datasets { main, baseline: None } };
+    session.browser.refresh(&session.data);
+    session.press("Right Right m");
+    let expected = " btdu v0.7.2 @ /mnt                                          [IMPORT]
+═══ Details: a ═══════════════════════════════════════════════════════
+            │         Size         │ Samples
+────────────┼──────────────────────┼────────
+Represented │ ~2.945 TB ±1.294 TB  │ 4
+Distributed │ ~2.614 TB            │ 3.333
+Exclusive   │ ~2.448 TB ±1.433 TB  │ 3
+Shared      │ ~2.945 TB            │ 4
+
+Full path: /mnt/a
+Average query duration: 0.0000007 seconds
+Unique sharing groups: 2
+
+Shares data with:
+
+       Path        │  %   │  Shared   │ Samples
+───────────────────┼──────┼───────────┼────────
+a                  │ 100% │ ~3.518 TB │       4
+a very long name/x │  25% │ ~879.6 GB │       1
+b                  │  25% │ ~879.6 GB │       1
+
+Latest offsets (represented samples):
+
+n  │ Physical │ Logical
+───┼──────────┼────────
+#3 │    -     │       5
+#2 │    -     │       4
+#1 │    -     │       2
+   │          │  • • •
+ Samples: 5  Resolution: ~879.6 GB  Size metric: represented  Sharing…";
+    assert_eq!(session.draw(70, 30), expected);
+}

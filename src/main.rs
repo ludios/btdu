@@ -6,10 +6,12 @@
 mod abbreviate;
 mod arena;
 mod binary;
+mod browser;
 mod comparison;
 mod dataset;
 mod disk_map;
 mod estimate;
+mod interface;
 mod json;
 mod names;
 mod options;
@@ -84,8 +86,8 @@ fn run(options: Options) -> Result<(), String> {
         return options::write_man_page(&mut io::stdout()).map_err(|error| error.to_string());
     }
     let export_options = options.export()?;
-    if !options.import || !options.headless {
-        return Err("the Rust version of btdu can only do --headless --import yet".to_string());
+    if !options.import {
+        return Err("the Rust version of btdu can't take samples yet".to_string());
     }
 
     eprintln!("Loading results from file...");
@@ -94,9 +96,15 @@ fn run(options: Options) -> Result<(), String> {
     if let Some(path) = &options.compare {
         baseline = Some(import_baseline(path, &main)?);
     }
-    let data = Datasets { main, baseline };
+    let mut data = Datasets { main, baseline };
 
-    if options.headless && !options.du && export_options.is_none() {
+    if !options.headless {
+        let is_complete = interface::run(&mut data, Vec::new(), options.export_seen_as)
+            .map_err(|error| format!("Can't show the interface: {error}"))?;
+        if !is_complete {
+            return Err("interrupted".to_string());
+        }
+    } else if !options.du && export_options.is_none() {
         export(&data, ExportFormat::Human, false, None)?;
     }
     if let Some(Export { path, format }) = export_options {
