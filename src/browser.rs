@@ -488,8 +488,10 @@ impl Browser {
             return;
         }
         if matches!(self.place, Place::Marks { .. }) {
-            // The item won't be there any more
-            if let Some(&next) = self.items.get(cursor + 1).or(cursor.checked_sub(1).map(|above| &self.items[above])) {
+            // The item isn't there any more, and neither are the exceptions below it
+            let is_listed = |item: &&Item| item.main().is_some_and(|node| data.main.own_mark(node).is_some());
+            let mut others = self.items[cursor..].iter().chain(self.items[..cursor].iter().rev());
+            if let Some(&next) = others.find(is_listed) {
                 self.select(data, next);
             }
         } else {

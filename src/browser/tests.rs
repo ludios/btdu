@@ -198,6 +198,18 @@ fn marks_can_be_listed_and_removed() {
 }
 
 #[test]
+fn removing_a_mark_selects_the_next_one() {
+    let mut session = Session::new(&FILES, None);
+    session.press("* Down Right Space M Down");
+    assert_eq!(session.state(), "marks: +a >+b b/x +c");
+    // The exception below it goes too
+    session.press("Space");
+    assert_eq!(session.state(), "marks: +a >+c");
+    session.press("Space");
+    assert_eq!(session.state(), "marks: >+a");
+}
+
+#[test]
 fn rules_can_be_made_changed_and_removed() {
     let mut data = Dataset::new();
     data.total_size = 1000;
