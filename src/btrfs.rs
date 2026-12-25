@@ -309,7 +309,7 @@ pub struct Chunk {
     pub stripes: Vec<(u64, u64)>,
 }
 
-/// Lists all chunks.
+/// Lists all chunks, sorted by address.
 pub fn chunks(fs: &File) -> Result<Vec<Chunk>> {
     let mut chunks = Vec::new();
     search(fs, CHUNK_TREE, 0..=u64::MAX, CHUNK, |_, logical, item| {

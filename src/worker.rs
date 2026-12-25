@@ -94,7 +94,8 @@ fn logical_zones(chunks: &[Chunk]) -> Vec<Zone> {
     chunks.iter().map(zone).collect()
 }
 
-/// The parts of a device, which has `size` bytes. `extents` are those parts that belong to chunks.
+/// The parts of a device, which has `size` bytes, or 0 if that isn't known. `extents` are those
+/// parts that belong to chunks, and `chunks` are all of the filesystem, sorted by address.
 fn device_zones(device: &Device, size: u64, extents: &[DeviceExtent], chunks: &[Chunk]) -> Result<Vec<Zone>, Failure> {
     let mut zones: Vec<Zone> = Vec::new();
     // Adds a zone that ends at `end`, and starts where the last one ended
@@ -114,8 +115,8 @@ fn device_zones(device: &Device, size: u64, extents: &[DeviceExtent], chunks: &[
     };
     for extent in extents {
         add(extent.offset, Offset::HOLE, None)?;
-        let chunk = chunks.iter().find(|chunk| chunk.logical == extent.chunk);
-        let chunk = chunk.ok_or_else(|| Failure::new("Chunk for extent not found"))?;
+        let index = chunks.binary_search_by_key(&extent.chunk, |chunk| chunk.logical);
+        let chunk = &chunks[index.map_err(|_| Failure::new("Chunk for extent not found"))?];
         if !chunk.stripes.contains(&(device.id, extent.offset)) {
             return Err(Failure::new("Stripe for extent not found in chunk"));
         }
@@ -329,7 +330,8 @@ mod tests {
         let space = Space::new(zones.clone());
         assert_eq!(space.size(), STRIPE * 21);
         for zone in &zones {
-            let (start, end) = (zone.start.physical, zone.start.physical + zone.length);
+            let start = zone.start.physical;
+            let end = start + zone.length;
             assert_eq!(space.find(start), (zone.chunk_flags, zone.start));
             assert_eq!(space.find(end - 1), (zone.chunk_flags, zone.place(zone.length - 1)));
         }
