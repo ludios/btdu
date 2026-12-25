@@ -96,7 +96,11 @@ pub fn run(
                 None                   => {}
                 Some(Request::Quit)    => return Ok(()),
                 Some(Request::Abort)   => return Err(interrupted().into()),
-                Some(Request::Suspend) => terminal.stop_process()?,
+                Some(Request::Suspend) => {
+                    terminal.stop_process()?;
+                    // The shell has started the workers again too
+                    sampler.keep_pause(data)?;
+                }
                 Some(Request::Redraw)  => terminal.forget_screen(),
                 Some(Request::TogglePause) => sampler.toggle_pause(data)?,
                 Some(Request::Restart)     => sampler.start(data)?,

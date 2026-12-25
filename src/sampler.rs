@@ -283,13 +283,18 @@ impl Sampler {
     /// Replaces the workers by new ones, if the main dataset isn't an import. This forgets samples
     /// that weren't received yet, and what the workers knew about the filesystem.
     pub fn replace_workers(&mut self, data: &Datasets) -> Result<(), String> {
-        let Some(live) = &data.live else {
+        if data.live.is_none() {
             return Ok(());
-        };
+        }
         self.stop();
         let seeds: Vec<_> = self.settings.seeds.iter().map(|_| self.settings.random.next_u32()).collect();
         self.start_workers(&data.main, &seeds)?;
-        if live.is_paused {
+        self.keep_pause(data)
+    }
+
+    /// Stops the workers if sampling is paused, because they may be running nevertheless.
+    pub fn keep_pause(&self, data: &Datasets) -> Result<(), String> {
+        if data.live.as_ref().is_some_and(|live| live.is_paused) {
             self.signal_workers(Signal::SIGSTOP).map_err(|error| format!("Can't pause a sampling process: {error}"))?;
         }
         Ok(())
