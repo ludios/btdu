@@ -34,6 +34,11 @@ impl PathSet {
         self.is_all
     }
 
+    /// Whether nothing is in the set.
+    pub fn is_empty(&self) -> bool {
+        !self.is_all && self.below.values().all(PathSet::is_empty)
+    }
+
     /// The part of the set below a name in this directory, or None if nothing there is in the set.
     /// `is_all` must be false.
     pub fn part(&self, name: &[u8]) -> Option<&PathSet> {
@@ -73,18 +78,16 @@ mod tests {
             path.split('/').map(str::as_bytes).collect()
         }
         let mut set = PathSet::default();
+        set.part_mut(b"b").part_mut(b"empty");
+        assert!(set.is_empty());
         for path in ["a/b/c", "a/b/c/d", "x/y", "x"] {
             set.insert(names(path));
         }
         let is_in = |path| set.contains(&names(path));
         assert!(["a/b/c", "a/b/c/d", "a/b/c/e", "x", "x/y", "x/z"].into_iter().all(is_in));
         assert!(!["a", "a/b", "a/b/d", "b", "a/b/cc"].into_iter().any(is_in));
-        assert!(!set.contains(&[]) && !set.is_all());
-        assert!(set.part(b"x").unwrap().is_all() && set.part(b"b").is_none());
-
-        // An empty part doesn't add anything
-        set.part_mut(b"new").part_mut(b"empty");
-        assert!(!set.contains(&names("new/empty")));
+        assert!(!set.contains(&[]) && !set.is_all() && !set.is_empty());
+        assert!(set.part(b"x").unwrap().is_all() && set.part(b"c").is_none());
         set.insert([]);
         assert!(set.contains(&[]) && set.contains(&names("b")));
     }

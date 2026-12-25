@@ -563,8 +563,8 @@ impl Browser {
         }
     }
 
-    /// If files were being deleted and that has ended, takes them out of the data and returns true.
-    /// Then the caller must replace the workers, because they don't know that yet.
+    /// If files were being deleted and that has ended, takes what is gone out of the data. Returns
+    /// whether anything is gone. Then the caller must replace the workers, which don't know that.
     pub fn finish_deletion(&mut self, data: &mut Datasets) -> bool {
         let Some(Popup::Deletion { deletion, success }) = &mut self.popup else {
             return false;
@@ -573,13 +573,16 @@ impl Browser {
             return false;
         };
         let success = mem::take(success);
-        data.main.evict(&outcome.deleted, &self.rules);
+        let is_changed = !outcome.deleted.is_empty();
+        if is_changed {
+            data.main.evict(&outcome.deleted, &self.rules);
+        }
         self.popup = outcome.error.map(|(path, message)| Popup::DeletionError(path, message));
         self.refresh(data);
         if self.popup.is_none() {
             self.show_message(success);
         }
-        true
+        is_changed
     }
 
     /// Whether files are being deleted, so that [`Self::finish_deletion`] should be called often.
