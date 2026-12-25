@@ -56,17 +56,6 @@ fn write_samples(out: &mut impl Write, data: &SampleData) -> io::Result<()> {
     out.write_all(b"]}")
 }
 
-/// Formats a number like `%17e` in C.
-fn scientific(number: f64) -> String {
-    let text = format!("{number:.6e}");
-    let (mantissa, exponent) = text.split_once('e').expect("the format has an exponent");
-    let (sign, digits) = match exponent.strip_prefix('-') {
-        Some(digits) => ('-', digits),
-        None         => ('+', exponent),
-    };
-    format!("{:>17}", format!("{mantissa}e{sign}{digits:0>2}"))
-}
-
 /// Writes an item with everything in it.
 fn write_node<D>(out: &mut impl Write, data: &Dataset<D>, node: TreeNodeId<D>, seen_as: bool) -> io::Result<()> {
     out.write_all(b"{\"name\":")?;
@@ -92,7 +81,7 @@ fn write_node<D>(out: &mut impl Write, data: &Dataset<D>, node: TreeNodeId<D>, s
     for (name, number) in distributed {
         if number != 0.0 {
             separator.write(out)?;
-            write!(out, "\"{name}\":{}", scientific(number))?;
+            write!(out, "\"{name}\":{number}")?;
         }
     }
     out.write_all(b"}")?;
@@ -157,13 +146,6 @@ pub fn write<D>(data: &Dataset<D>, seen_as: bool, out: &mut impl Write) -> io::R
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn numbers_have_the_form_that_c_gives_them() {
-        assert_eq!(scientific(47.0), "     4.700000e+01");
-        assert_eq!(scientific(0.0001234567), "     1.234567e-04");
-        assert_eq!(scientific(-1e100), "   -1.000000e+100");
-    }
 
     #[test]
     fn strings_are_escaped() {
