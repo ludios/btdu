@@ -202,6 +202,8 @@ pub struct Browser {
     place: Place,
     mode: Mode,
     popup: Option<Popup>,
+    /// Whether the user has seen all of the popup since the last key.
+    is_popup_shown: bool,
 
     /// By the path of the directory.
     lists: HashMap<ItemPath, ListState>,
@@ -269,6 +271,7 @@ impl Browser {
             place: Place::Directory(Vec::new()),
             mode: Mode::List,
             popup: None,
+            is_popup_shown: false,
             lists: HashMap::new(),
             list_of_marks: ListState::default(),
             text_scroll: Scroll::default(),
@@ -744,9 +747,10 @@ impl Browser {
         }
     }
 
-    /// Handles a key while there is a popup.
-    fn handle_popup_key(&mut self, key: Key) -> Option<Request> {
-        let is_yes = key == Key::Char('Y');
+    /// Handles a key while there is a popup. `is_shown` is whether the user sees it.
+    fn handle_popup_key(&mut self, key: Key, is_shown: bool) -> Option<Request> {
+        // The user can't agree to a question that isn't there yet, or that doesn't fit on the screen
+        let is_yes = key == Key::Char('Y') && is_shown;
         let is_cancel = matches!(key, Key::Char('q') | Key::Escape);
         match self.popup.as_mut()? {
             Popup::ExportFormat => {
@@ -785,7 +789,7 @@ impl Browser {
                     Err(error)   => self.show_message(format!("Cannot delete: {error}")),
                 }
             }
-            Popup::Deletion { deletion, .. } if deletion.is_asking() => deletion.answer(is_yes),
+            Popup::Deletion { deletion, .. } if deletion.is_asking() && is_shown => deletion.answer(is_yes),
             Popup::Deletion { deletion, .. } if is_cancel => deletion.stop(),
             Popup::DeletionError(..) if is_cancel => self.popup = None,
             Popup::Deletion { .. } | Popup::DeletionError(..) => {}
@@ -796,6 +800,7 @@ impl Browser {
     /// Does what a key means here. Returns what the caller must do.
     pub fn handle_key(&mut self, key: Key, data: &mut Datasets) -> Option<Request> {
         self.message = None;
+        let is_popup_shown = mem::take(&mut self.is_popup_shown);
         match key {
             Key::Char('p') if data.live.is_some() => return Some(Request::TogglePause),
             Key::Char('p') => {
@@ -811,7 +816,7 @@ impl Browser {
             return None;
         }
         if self.popup.is_some() {
-            return self.handle_popup_key(key);
+            return self.handle_popup_key(key, is_popup_shown);
         }
         let mut request = None;
         match self.mode {

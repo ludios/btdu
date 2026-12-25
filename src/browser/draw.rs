@@ -822,8 +822,15 @@ impl Browser {
         });
     }
 
-    /// Draws a window with a frame in the middle of the screen, and in it what `draw` draws.
-    fn draw_popup(wand: &mut Wand, title: &str, draw: impl Fn(&mut Wand)) {
+    fn draw_too_small(wand: &mut Wand) {
+        wand.erase();
+        wand.x_overflow = Overflow::WrapWords;
+        wand.write("Window too small");
+    }
+
+    /// Draws a window with a frame in the middle of the screen, and in it what `draw` draws, which is
+    /// called twice. Returns false if the screen is too small for it.
+    fn draw_popup(wand: &mut Wand, title: &str, draw: impl Fn(&mut Wand)) -> bool {
         let width = wand.width();
         let height = wand.height();
         let mut room = wand.window(0, 0, width - 6, height);
@@ -832,6 +839,10 @@ impl Browser {
 
         let popup_width  = text_width + 6;
         let popup_height = text_height + 4;
+        if popup_width > width || popup_height > height {
+            Self::draw_too_small(wand);
+            return false;
+        }
         let mut popup = wand.window((width - popup_width) / 2, (height - popup_height) / 2, popup_width, popup_height);
         popup.erase();
         let line = "═".repeat(popup_width as usize - 2);
@@ -850,6 +861,7 @@ impl Browser {
         let mut inside = popup.window(3, 2, text_width, text_height);
         inside.x_overflow = Overflow::WrapWords;
         draw(&mut inside);
+        true
     }
 
     /// Writes the paths of files in bold.
@@ -860,27 +872,30 @@ impl Browser {
         wand.end_line();
     }
 
-    /// Asks whether to delete files.
-    fn draw_plan(data: &Datasets, wand: &mut Wand, plan: &Plan, subject: Option<Subject>) {
-        // How many lines of a list to show
-        const LINES: usize = 10;
+    /// Asks whether to delete files. `subject` is what they are in the tree, and `height` is that of
+    /// the screen.
+    fn draw_plan(data: &Datasets, wand: &mut Wand, plan: &Plan, subject: Option<Subject>, height: i32) {
         let main = &data.main;
         let print = |path: &[Vec<u8>]| String::from_utf8_lossy(&[&main.fs_path[..], &print_path(path)].concat()).into_owned();
         wand.write_markup("Are you sure you want to delete:\n\n");
         let is_list = plan.targets.len() > 1 || !plan.targets[0].exceptions.is_empty();
-        for target in plan.targets.iter().take(LINES) {
+        let mut lines = Vec::new();
+        for target in &plan.targets {
             let start = if is_list { "- " } else { "" };
             let slash = if target.is_directory { "/" } else { "" };
-            Self::draw_paths(wand, &format!("{start}{}{slash}", print(&target.path)));
-            for path in target.exceptions.iter().take(LINES) {
-                Self::draw_paths(wand, &format!("  - except {}", print(path)));
-            }
-            if let Some(more @ 1..) = target.exceptions.len().checked_sub(LINES) {
-                Self::draw_paths(wand, &format!("  - (and {more} more exceptions)"));
-            }
+            lines.push(format!("{start}{}{slash}", print(&target.path)));
+            lines.extend(target.exceptions.iter().map(|path| format!("  - except {}", print(path))));
         }
-        if let Some(more @ 1..) = plan.targets.len().checked_sub(LINES) {
-            Self::draw_paths(wand, &format!("- (and {more} more)"));
+        // The frame and the other texts need the rest of the screen
+        let end = height - 13;
+        let mut lines = lines.iter();
+        while let Some(line) = lines.next() {
+            Self::draw_paths(wand, line);
+            if wand.y >= end && lines.len() > 0 {
+                // The list of marks is behind this window
+                Self::draw_paths(wand, &format!("- (and {} more marks)", lines.len()));
+                break;
+            }
         }
         wand.end_line();
 
@@ -905,8 +920,8 @@ impl Browser {
         wand.write_markup(CONFIRM);
     }
 
-    /// Writes the text of a popup.
-    fn draw_popup_text(&self, data: &Datasets, wand: &mut Wand, popup: &Popup) {
+    /// Writes the text of a popup. `height` is that of the screen.
+    fn draw_popup_text(&self, data: &Datasets, wand: &mut Wand, popup: &Popup, height: i32) {
         let print = |path: &[u8]| String::from_utf8_lossy(&[&data.main.fs_path, path].concat()).into_owned();
         match popup {
             Popup::ExportFormat => wand.write_markup(
@@ -926,8 +941,10 @@ impl Browser {
                 }
                 wand.write_markup("\n\nPress Shift+Y to confirm, any other key to cancel.");
             }
-            Popup::Delete { plan, are_marked: true, .. } => Self::draw_plan(data, wand, plan, Some(Subject::Marks)),
-            Popup::Delete { plan, .. } => Self::draw_plan(data, wand, plan, self.selected().map(Subject::Item)),
+            Popup::Delete { plan, are_marked, .. } => {
+                let subject = if *are_marked { Some(Subject::Marks) } else { self.selected().map(Subject::Item) };
+                Self::draw_plan(data, wand, plan, subject, height);
+            }
             Popup::Deletion { deletion, .. } => {
                 let Status { path, step } = deletion.seen();
                 wand.write_markup(match step {
@@ -983,13 +1000,13 @@ impl Browser {
         if let Some(Popup::Deletion { deletion, .. }) = &mut self.popup {
             deletion.look();
         }
+        self.is_popup_shown = false;
         self.message.take_if(|(_, end)| *end <= Instant::now());
         let width = wand.width();
         let height = wand.height();
         // Two bars, the title of a panel, two markers for more text, and a line of it
         if height < 6 || width < 40 {
-            wand.x_overflow = Overflow::WrapWords;
-            wand.write("Window too small");
+            Self::draw_too_small(wand);
             return;
         }
         for (y, draw_bar) in [(0, Browser::draw_top_bar as fn(&Browser, &Datasets, &mut Wand)), (height - 1, Browser::draw_bottom_bar)] {
@@ -1015,7 +1032,7 @@ impl Browser {
         }
 
         if let Some(progress) = data.rebuild_progress() {
-            Self::draw_popup(wand, "Recalculating", |wand| wand.write_markup(&format!("{progress}\n")));
+            self.is_popup_shown = Self::draw_popup(wand, "Recalculating", |wand| wand.write_markup(&format!("{progress}\n")));
         } else if let Some(popup) = &self.popup {
             let title = match popup {
                 Popup::ExportFormat                                        => "Export Format",
@@ -1026,7 +1043,7 @@ impl Browser {
                 Popup::Deletion { .. }                                     => "Deletion in progress",
                 Popup::DeletionError(..)                                   => "Deletion error",
             };
-            Self::draw_popup(wand, title, |wand| self.draw_popup_text(data, wand, popup));
+            self.is_popup_shown = Self::draw_popup(wand, title, |wand| self.draw_popup_text(data, wand, popup, height));
         }
         if let Some((text, _)) = &self.message {
             Self::draw_message(wand, text);

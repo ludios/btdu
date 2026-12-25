@@ -466,7 +466,17 @@ fn files_are_deleted_once_the_user_agrees() {
     session.press("y");
     assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
 
+    // An answer counts only if the question is on the screen
     ask(&mut session, true);
+    session.press("Y");
+    assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
+    ask(&mut session, true);
+    assert!(session.draw(60, 10).starts_with("Window too small\n"));
+    session.press("Y");
+    assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
+
+    ask(&mut session, true);
+    session.draw(150, 40);
     session.press("Y");
     assert!(session.browser.is_deleting());
     session.draw(150, 40);
@@ -479,6 +489,28 @@ fn files_are_deleted_once_the_user_agrees() {
     session.press("End Right Right");
     assert_eq!(session.state(), "/b/y: >2");
     assert_eq!(session.data.main.total_samples(), 14);
+}
+
+#[test]
+fn a_question_about_many_files_fits_on_the_screen() {
+    let names: Vec<_> = (0..40).map(|number| format!("{number:02}")).collect();
+    let files = Files::new(&names.iter().map(|name| &name[..]).chain(["directory/"]).collect::<Vec<_>>());
+    let samples: Vec<_> = names.iter().map(|name| (&name[..], 1)).collect();
+    let mut session = Session::new(&samples, None);
+    session.data.main.expert = true;
+    for height in [18, 24, 50] {
+        for count in [1, 2, 3, 10, 40] {
+            let targets = names[..count].iter().map(|name| target(name, &[])).chain([target("directory", &[])]);
+            let plan = files.plan(targets.collect()).unwrap();
+            session.browser.popup = Some(Popup::Delete { plan, are_marked: false, success: String::new() });
+            let screen = session.draw(80, height);
+            assert!(screen.contains("to confirm"), "{screen}");
+            let shown = screen.matches("║  - /mnt/").count();
+            let hidden = screen.split_once("║  - (and ").map_or(0, |(_, rest)| rest[..2].trim().parse().unwrap());
+            assert_eq!(shown + hidden, count + 1, "{screen}");
+            assert!(shown == count + 1 || shown as i32 >= height - 17, "{screen}");
+        }
+    }
 }
 
 #[test]
