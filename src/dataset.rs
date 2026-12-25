@@ -13,6 +13,7 @@ use hashbrown::{DefaultHashBuilder, HashTable};
 
 use crate::arena::{Arena, Id};
 use crate::names::{NameTree, NodeId};
+use crate::path_set::PathSet;
 use crate::paths::{GlobalPath, Paths};
 use crate::rules::PathRule;
 use crate::samples::{HISTORY, History, Offset, SampleData, SampleType};
@@ -106,42 +107,6 @@ impl Totals {
 
     fn get_mut(&mut self, kind: SampleType) -> &mut SampleData {
         &mut self.data[kind as usize]
-    }
-}
-
-/// Paths that were deleted from the filesystem, along with everything below them.
-#[derive(Default)]
-pub struct DeletedPaths {
-    /// Whether this path itself was deleted.
-    is_deleted: bool,
-    /// Deleted paths below this one.
-    below: HashMap<Vec<u8>, DeletedPaths>,
-}
-
-impl DeletedPaths {
-    /// Adds a path. `names` lead to it from the root of the filesystem, which can't be deleted.
-    pub fn insert<'a>(&mut self, names: impl IntoIterator<Item = &'a [u8]>) {
-        let mut entry = &mut *self;
-        for name in names {
-            entry = entry.below.entry(name.to_vec()).or_default();
-        }
-        entry.is_deleted = true;
-        assert!(!self.is_deleted, "the root can't be deleted");
-    }
-
-    /// Whether the path that `names` lead to is gone.
-    fn contains(&self, names: &[&[u8]]) -> bool {
-        let mut entry = self;
-        for name in names {
-            let Some(below) = entry.below.get(*name) else {
-                return false;
-            };
-            if below.is_deleted {
-                return true;
-            }
-            entry = below;
-        }
-        false
     }
 }
 
@@ -692,28 +657,36 @@ impl<D> Dataset<D> {
     }
 
     /// Takes deleted items below `node` out of the tree. `deleted` is relative to `node`.
-    fn unlink_deleted(&mut self, node: TreeNodeId<D>, deleted: &DeletedPaths) {
+    fn unlink_deleted(&mut self, node: TreeNodeId<D>, deleted: &PathSet) {
         let mut partly_deleted = Vec::new();
         self.tree.retain_children(node, |tree, child| {
-            let Some(below) = deleted.below.get(tree.name(child)) else {
+            let Some(below) = deleted.part(tree.name(child)) else {
                 return true;
             };
-            if !below.is_deleted {
+            if !below.is_all() {
                 partly_deleted.push((child, below));
             }
-            !below.is_deleted
+            !below.is_all()
         });
         for (child, below) in partly_deleted {
             self.unlink_deleted(child, below);
         }
     }
 
-    /// Takes deleted paths out of the tree. Data that is still used by others now counts for them.
+    /// Takes paths that were deleted from the filesystem out of the tree. Data that is still used by
+    /// others now counts for them.
     ///
     /// `rules` choose a new representative of a group if the old one was deleted. The caller must
-    /// also call [`Self::forget_marked`], and not use the ids of deleted nodes any more.
-    pub fn evict(&mut self, deleted: &DeletedPaths, rules: &[PathRule]) {
+    /// not use the ids of deleted nodes any more.
+    pub fn evict(&mut self, deleted: &PathSet, rules: &[PathRule]) {
         assert!(self.rebuilt_groups.is_none(), "the tree is being computed again");
+        assert!(!deleted.is_all(), "the root can't be deleted");
+        self.forget_marked();
+        // If a sample still refers to a deleted subvolume, its path isn't known
+        self.subvolumes.retain(|_, subvolume| {
+            !deleted.contains(&self.paths.names(self.paths.subvolumes[subvolume.path]))
+        });
+
         // Take all groups with deleted paths out before putting any back. Until then, the totals
         // are wrong, and putting a group back can store totals
         let mut evicted = Vec::new();

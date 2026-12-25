@@ -324,7 +324,7 @@ fn run(seed: u32) -> [usize; 5] {
                 }
             }
             2 => {
-                let mut deleted = DeletedPaths::default();
+                let mut deleted = PathSet::default();
                 let paths: Vec<_> = (0..1 + pick(3)).map(|_| DELETABLE[pick(DELETABLE.len())]).collect();
                 history += &format!("delete {paths:?}; ");
                 for path in &paths {
@@ -335,7 +335,6 @@ fn run(seed: u32) -> [usize; 5] {
                 history += &format!("with {} rules; ", rules.len());
                 data.evict(&deleted, rules);
                 model.has_deleted = true;
-                data.forget_marked();
                 model.since_mark.clear();
 
                 let is_deleted = |file: &String| paths.iter().any(|path| is_below(file, path));

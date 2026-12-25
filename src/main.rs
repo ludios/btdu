@@ -18,6 +18,7 @@ mod json;
 mod mount;
 mod names;
 mod options;
+mod path_set;
 mod paths;
 #[cfg(test)]
 mod probe;
