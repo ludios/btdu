@@ -42,7 +42,7 @@ pub fn explain(names: &[&[u8]], is_open: bool) -> Option<String> {
              Children of this node indicate the encountered error code, and may have a more detailed explanation attached."
         }
         ([.., b"\0ERROR", b"logical ino"], b"ENOTTY") => {
-            "An ENOTTY (\"Inappropriate ioctl for device\" error means that btdu issued an ioctl which the kernel btrfs code does not understand.\n\n\
+            "An ENOTTY (\"Inappropriate ioctl for device\") error means that btdu issued an ioctl which the kernel btrfs code does not understand.\n\n\
              The most likely cause is that you are running an old kernel version. \
              If you update your kernel, btdu might be able to show more information instead of this error."
         }
@@ -80,12 +80,13 @@ fn explain_special(name: &str, is_open: bool) -> Option<String> {
             "This node holds samples from chunks in the *METADATA block group*, \
              which contains btrfs internal metadata arranged in b-trees.\n\n\
              The contents of small files may be stored here, in line with their metadata.\n\n\
-             The contents of METADATA chunks is opaque to btdu, so this node does not have children."
+             The contents of METADATA chunks are opaque to btdu, so this node only has children if the same chunks \
+             also contain file data (mixed block groups)."
         }
         "SYSTEM" => {
             "This node holds samples from chunks in the *SYSTEM block group*, \
              which contains some core btrfs information, such as how to map physical device space to linear logical space or vice-versa.\n\n\
-             The contents of SYSTEM chunks is opaque to btdu, so this node does not have children."
+             The contents of SYSTEM chunks are opaque to btdu, so this node does not have children."
         }
         "SINGLE" | "RAID0" | "RAID1" | "DUP" | "RAID10" | "RAID5" | "RAID6" | "RAID1C3" | "RAID1C4" => {
             return Some(format!("This node holds samples from chunks in the *{name} profile*.{how_to_open}"));
@@ -112,11 +113,12 @@ fn explain_special(name: &str, is_open: bool) -> Option<String> {
              to look up filesystem paths for the given inode, but did not actually return any paths."
         }
         "UNREACHABLE" => {
-            "This node represents sample points in extents which are not used by any files.\n\
+            "This node represents sample points in parts of extents which are not used by any files.\n\
              Despite not being directly used, these blocks are kept (and cannot be reused) because another part of the extent they belong to is actually used by files.\n\n\
              This can happen if a large file is written in one go, and then later one block is overwritten - \
              btrfs may keep the old extent which still contains the old copy of the overwritten block.\n\n\
-             Children of this node indicate the path of files using the extent containing the unreachable samples. \
+             Children of this node indicate the path of files using the extent containing the unreachable samples, \
+             or why btdu could not find it. \
              Rewriting these files (e.g. with \"cp --reflink=never\") will create new extents without unreachable blocks; \
              defragmentation may also reduce the amount of such unreachable blocks.\n\n\
              More precisely, this node represents samples for which BTRFS_IOC_LOGICAL_INO returned zero results, \

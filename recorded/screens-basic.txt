@@ -129,8 +129,8 @@
  4  contains file data.                   ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
 12 ═══{r} Selected: {br}<UNREACHABLE>{r} {}═══════════╣
 13  This node represents sample points in ║
-14  extents which are not used by any     ║
-15  files.                                ║
+14  parts of extents which are not used by║
+15  any files.                            ║
 16  Despite not being directly used, these║
 17  blocks are kept (and cannot be reused)║
 18  because another part of the extent    ║
@@ -140,8 +140,8 @@
 --- Enter
  1 ═══{r} Viewing: {br}<UNREACHABLE>{r} {}════════════╦═══{r} {br}/<SINGLE>/<DATA>/<UNREACHABLE>{r} {}═════
  2  This node represents sample points in ║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
- 3  extents which are not used by any     ║{d}                          [and possibl…{}
- 4  files.                                ║
+ 3  parts of extents which are not used by║{d}                          [and possibl…{}
+ 4  any files.                            ║
  5  Despite not being directly used, these║
  6  blocks are kept (and cannot be reused)║
  7  because another part of the extent    ║
@@ -203,8 +203,8 @@
 --- Left
  1 ═══{r} Viewing: {br}<UNREACHABLE>{r} {}════════════╦═══{r} {br}/<SINGLE>/<DATA>/<UNREACHABLE>{r} {}═════
  2  This node represents sample points in ║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
- 3  extents which are not used by any     ║{d}                          [and possibl…{}
- 4  files.                                ║
+ 3  parts of extents which are not used by║{d}                          [and possibl…{}
+ 4  any files.                            ║
  5  Despite not being directly used, these║
  6  blocks are kept (and cannot be reused)║
  7  because another part of the extent    ║
@@ -236,8 +236,8 @@
 10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
 12 ═══{r} Selected: {br}<UNREACHABLE>{r} {}═══════════╣
 13  This node represents sample points in ║
-14  extents which are not used by any     ║
-15  files.                                ║
+14  parts of extents which are not used by║
+15  any files.                            ║
 16  Despite not being directly used, these║
 17  blocks are kept (and cannot be reused)║
 18  because another part of the extent    ║
