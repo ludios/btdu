@@ -22,5 +22,5 @@ pkgs.testers.nixosTest {
     };
   };
 
-  testScript = "SKIPPED_TESTS = ${builtins.toJSON skippedTests}\n\n" + builtins.readFile ./test_script.py;
+  testScript = "SKIPPED_TESTS: list[str] = ${builtins.toJSON skippedTests}\n\n" + builtins.readFile ./test_script.py;
 }
