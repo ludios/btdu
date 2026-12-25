@@ -66,7 +66,7 @@ This is a port to Rust of [Vladimir Panteleev's btdu](https://github.com/CyberSh
 
 - It loads and exports large files up to a hundred times faster, needs less memory, and takes more samples per second.
 - It doesn't import JSON exports, only binary ones (`.btdu`). To look at an old JSON export, use the original program.
-- Deleting is more careful: it never follows a symbolic link and never enters another filesystem, and the displayed sizes are right even if an error stops it.
+- Deleting is more careful: below the path of the filesystem, it never follows a symbolic link and never enters another filesystem, and the displayed sizes are right even if an error stops it.
 
 
 Building
@@ -115,7 +115,7 @@ With the `--headless` switch, btdu runs without the interactive UI and prints a 
     │   └── .cache (~12.34 GB)
     └── @root (~35.78 GB)
 
-This is useful for quickly getting an overview without launching the full UI. Only nodes representing more than 1% of total space are shown.
+This is useful for quickly getting an overview without launching the full UI. Only nodes with at least 1% of the samples are shown; with `--compare`, also those that had at least 1% in the baseline.
 
 In `--expert` mode, four size columns are displayed (represented, distributed, exclusive, shared):
 
@@ -195,6 +195,8 @@ Compare live sampling against a baseline:
 Compare two exported snapshots:
 
     $ btdu --import new.btdu --compare=old.btdu
+
+Don't compare with a `--physical` export that the original btdu made of a filesystem with the profile RAID0, RAID10, RAID5 or RAID6: it assigned many places on the disks to the wrong files.
 
 Press <kbd>c</kbd> to sort by delta (largest changes first), and <kbd>s</kbd> to sort by absolute current size.
 

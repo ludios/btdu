@@ -65,7 +65,7 @@ It also makes it simple to pause the workers (SIGSTOP), and to replace them when
 
 ### Why are the samples in groups?
 
-btdu counts data that several files share only once, so it has to choose the file that represents it. The user can change that choice at any time with rules, and deleting the file changes it too. So a sample isn't added to the tree directly. All samples of data that is used at the same paths, and equally often at each of them, form a group, and what the tree says about a file is computed from the groups that lead to it. When a rule changes, the tree is computed again. When files are deleted, only the groups that had them are changed, and those that have the same paths after that become one.
+btdu counts data that several files share only once, so it has to choose the file that represents it. The user can change that choice at any time with rules, and deleting the file changes it too. So a sample isn't added to the tree directly. All samples of data that is used at the same paths, and equally often at each of them, form a group, and what the tree says about a file is computed from the groups that lead to it. When a rule changes, the tree is computed again. When files are deleted, only the groups that had them are changed, and those that have the same paths after that become one. (In an import, two groups can then have the same paths, because btdu keeps an index to find equal groups only for live samples.)
 
 The total of a directory is stored as soon as it has several items, because adding it up again for each screen would be slow. A node without a stored total adds up what is below it.
 
@@ -84,7 +84,7 @@ What the interface shows can be old, or come from a file that somebody else made
 - The names of files in an import can't be `..`, empty, or contain a `/`.
 - btdu opens the top-level subvolume once, checks that it is the filesystem that the samples are from, and finds everything else from there. Below it, btdu never follows a symbolic link and never enters another filesystem that is mounted there. (This is what `openat2` is for.)
 - It looks at the disk before it asks the user, to say what is a directory. If a file has become a directory after that, it stops.
-- It asks again for each subvolume, because deleting one takes all of its files at once. After the answer, it checks that the same subvolume is still there.
+- It asks again for each subvolume, because deleting one takes all of its files at once. After the answer, it checks that the same subvolume is still there, and deletes it at once. In the moment between these two, something else could still replace it, because the kernel takes a name for what to delete.
 - What is gone is taken out of the data, also if an error stopped the deletion.
 
 ### Why random samples and not some even / predictable order?
