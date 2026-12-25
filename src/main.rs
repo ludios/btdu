@@ -18,6 +18,7 @@ mod probe;
 mod random;
 mod rules;
 mod samples;
+mod terminal;
 mod text;
 mod units;
 mod wand;
