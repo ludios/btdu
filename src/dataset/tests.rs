@@ -198,6 +198,8 @@ impl Model {
     }
 
     fn check_marks(&self, data: &Dataset<Main>, context: &str) {
+        let samples: usize = self.groups.iter().map(|group| group.samples.len()).sum();
+        assert_eq!(data.total_samples(), samples as u64, "{context}");
         let totals = data.marked_totals();
         let marked: usize = self
             .groups

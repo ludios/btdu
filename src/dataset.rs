@@ -189,6 +189,8 @@ pub struct Dataset<D> {
     /// Finds groups by their root and paths. Has only groups that new samples can belong to.
     known_groups: HashTable<GroupId<D>>,
     hasher: DefaultHashBuilder,
+    /// How many samples all groups have.
+    samples: u64,
     /// How many groups have exactly one sample.
     single_sample_groups: usize,
 
@@ -228,6 +230,7 @@ impl<D> Dataset<D> {
             group_nodes: Vec::new(),
             known_groups: HashTable::new(),
             hasher: DefaultHashBuilder::default(),
+            samples: 0,
             single_sample_groups: 0,
             marked_exclusive: SampleData::default(),
             mark_samples: 0,
@@ -304,7 +307,7 @@ impl<D> Dataset<D> {
 
     /// How many samples there are.
     pub fn total_samples(&self) -> u64 {
-        self.totals(self.tree.root()).get(SampleType::Represented).samples
+        self.samples
     }
 
     /// About how many bytes a number of samples stands for.
@@ -412,8 +415,10 @@ impl<D> Dataset<D> {
     /// Changes the samples of a group, but not the totals of the items that use its data.
     fn change_group<R>(&mut self, id: GroupId<D>, change: impl FnOnce(&mut Group<D>) -> R) -> R {
         let group = &mut self.groups[id];
+        self.samples -= group.data.samples;
         self.single_sample_groups -= usize::from(group.data.samples == 1);
         let result = change(group);
+        self.samples += group.data.samples;
         self.single_sample_groups += usize::from(group.data.samples == 1);
         result
     }
@@ -643,6 +648,7 @@ impl<D> Dataset<D> {
         self.group_paths = Vec::new();
         self.group_nodes = Vec::new();
         self.known_groups = HashTable::new();
+        self.samples = 0;
         self.single_sample_groups = 0;
         self.paths = Paths::new();
         self.subvolumes = BTreeMap::new();
