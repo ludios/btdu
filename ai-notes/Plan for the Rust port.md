@@ -117,7 +117,7 @@ Not in the patch:
 - If several filesystems are mounted at the same place, the messages are about the last one, which hides the others.
 - With `--compare`, the baseline is loaded before sampling starts, and the warnings (another filesystem, another kind of space) come for live sampling too.
 - By default, there are as many workers as CPUs that btdu may use, and not as the computer has.
-- D's workers get a signal after a deletion, and number their samples so that btdu can drop those from before it. In Rust, a deletion ends the workers and starts new ones with new seeds.
+- D's workers get a signal after a deletion, and number their samples so that btdu can drop those from before it. In Rust, they get a byte on standard input, and answer it. (Replacing them by new ones was wrong: those choose places from the chunks that are left, so samples from before and after a deletion stood for different sizes.)
 - A control character at the start or the end of a typed file name is left out.
 - Ctrl+C while btdu asks for the name of a file cancels the export, and doesn't end btdu.
 - The name of a file is complete when the user presses Enter. In D, what was typed before the question, or before Ctrl+D, already counts.
@@ -281,7 +281,7 @@ From the review of the sampling code:
 - The kernel returns at most 4 KiB of paths of one file, and the rest of its hard links is ignored. The header of the result says how many were left out.
 - An item of a tree that is larger than 3,992 bytes, such as a chunk with 123 stripes, ends btdu. `TREE_SEARCH_V2` takes a larger buffer.
 - Each worker reads the chunks itself. If btrfs adds one in between, the workers divide different spaces, and only the size that the last one reports counts.
-- `p`, Ctrl+L and Ctrl+Z don't close the question whether to restart, which says that any other key cancels.
+- `p`, Ctrl+L and Ctrl+Z don't close questions, which say that any other key cancels.
 - R throws the samples away before it is known that sampling can start again.
 - `--max-samples=0` exports 0 as the size of the filesystem.
 - Opening a FIFO instead of a directory waits forever. So does copying a path if `wl-copy` hangs, or exporting to a FIFO or to a network filesystem that hangs. During that, neither Ctrl+C nor SIGTERM ends btdu (D ends).
@@ -290,6 +290,9 @@ From the review of the sampling code:
 - Paused workers stay if btdu is killed with SIGKILL.
 - A question about a subvolume can stay open for hours. If another subvolume has the same path by then, that one is deleted.
 - "This will free ~…" for the selected item leaves out what the same files have under another profile, and "Deleted N items." also counts directories that stay because of an exception.
+- If something else is mounted over a subvolume, the worker looks up inode numbers of the one in the other, and gets paths of other files. It should check the ID of the subvolume that it opened.
+- After a deletion, an import can have two groups with the same paths, and the offsets of a directory can be missing.
+- Names that differ only in control characters or in bytes that aren't UTF-8 look the same, also in the question before a deletion.
 - U+17D8 is 3 columns wide in `unicode-width` and 1 in glibc, so remains of older screens can stay on its line.
 - Some explanations are wrong for special cases: `<METADATA>` can have children in mixed block groups, the extent of an `<UNREACHABLE>` sample is partly in use, and the child of `<UNREACHABLE>` can be an error.
 

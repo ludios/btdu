@@ -504,13 +504,16 @@ def test_deletion_while_sampling():
     wait_for_text("Deleted 1 item.")
     assert exists("marked/kept") and not exists("marked/file")
 
-    # New sampling processes go on
+    # Now without a pause
     press("p")
     wait_for_screen("more samples", lambda screen: shown_samples(screen) > 10000)
-    # First from the list of marks
+    delete_item([*data, "snapshot"], question)
+    press("Y")
+    screen = wait_for_screen("the result", lambda screen: "Deleted snapshot." in screen)
+    wait_for_screen("more samples", lambda now: shown_samples(now) > shown_samples(screen) + 5000)
     wait_for_text("BTDUEXIT:0", key="q")
     exported_data = verify_json_export(export_path)
-    for path in ("directory/file", "marked/file", "marked/kept", "subvolume", "snapshot/file", "snapshot/directory"):
+    for path in ("directory/file", "marked/file", "marked/kept", "subvolume", "snapshot"):
         node = get_node(exported_data["root"], [SINGLE, DATA, *path.split("/")])
         assert exists(path) == (node is not None), f"{path} is in the export: {node}"
     machine.succeed("umount /mnt/btrfs/directory/mounted")

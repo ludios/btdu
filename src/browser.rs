@@ -564,7 +564,7 @@ impl Browser {
     }
 
     /// If files were being deleted and that has ended, takes what is gone out of the data. Returns
-    /// whether anything is gone. Then the caller must replace the workers, which don't know that.
+    /// whether anything is gone. Then the workers have to know that too.
     pub fn finish_deletion(&mut self, data: &mut Datasets) -> bool {
         let Some(Popup::Deletion { deletion, success }) = &mut self.popup else {
             return false;

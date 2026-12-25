@@ -6,12 +6,13 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Instant;
 
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::sys::prctl;
 
 use crate::btrfs::{self, Chunk, Device, DeviceExtent, Failure, TOP_LEVEL, chunk_flags};
@@ -162,6 +163,22 @@ impl Worker<'_> {
         self.unsent.extend(message.encode());
     }
 
+    /// Forgets the subvolumes if `input`, which must not block, has a byte that asks for it.
+    fn forget_if_asked(&mut self, input: &mut File) -> io::Result<()> {
+        let mut bytes = [0; 64];
+        match input.read(&mut bytes) {
+            Ok(count) => {
+                for _ in 0..count {
+                    self.subvolumes.clear();
+                    self.send(Message::Forgot);
+                }
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Finds the path of a subvolume, or returns None if it doesn't have one. Tells the receiver
     /// about it.
     fn subvolume_path(&mut self, id: u64) -> Result<Option<Vec<u8>>, Failure> {
@@ -231,8 +248,8 @@ impl Worker<'_> {
 /// Why the worker stops.
 enum Stop {
     Failure(Failure),
-    /// The samples can't be sent.
-    Output(io::Error),
+    /// It can't reach the process that started it.
+    Pipe(io::Error),
 }
 
 impl From<Failure> for Stop {
@@ -243,12 +260,12 @@ impl From<Failure> for Stop {
 
 impl From<io::Error> for Stop {
     fn from(error: io::Error) -> Stop {
-        Stop::Output(error)
+        Stop::Pipe(error)
     }
 }
 
-/// Sends samples to `out` until that fails.
-fn send_samples(fs_path: &Path, physical: bool, seed: u32, out: &mut File) -> Result<(), Stop> {
+/// Sends samples to `out` until that fails. `input` is as for [`Worker::forget_if_asked`].
+fn send_samples(fs_path: &Path, physical: bool, seed: u32, input: &mut File, out: &mut File) -> Result<(), Stop> {
     let fs = File::open(fs_path).map_err(|error| Failure {
         errno: error.raw_os_error().unwrap_or(0),
         path: fs_path.as_os_str().as_bytes().to_vec(),
@@ -266,12 +283,14 @@ fn send_samples(fs_path: &Path, physical: bool, seed: u32, out: &mut File) -> Re
     loop {
         out.write_all(&worker.unsent)?;
         worker.unsent.clear();
+        worker.forget_if_asked(input)?;
         let sample = worker.sample(random.below(total_size));
         worker.send(Message::Sample(sample));
     }
 }
 
-/// Sends samples to standard output until nobody reads them any more.
+/// Sends samples to standard output until nobody reads them any more. Standard input can ask it to
+/// forget the subvolumes; see [`protocol`](crate::protocol).
 ///
 /// `fs_path` is the path at which the top-level subvolume is mounted. If `physical`, the samples
 /// are chosen from the space of all devices, and otherwise from what btrfs makes from them. The
@@ -281,9 +300,11 @@ pub fn run(fs_path: &Path, physical: bool, seed: u32) -> io::Result<()> {
     prctl::set_name(c"btdu")?;
     // Rust's own standard output would write parts of messages at a time
     let mut out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
-    let result = match send_samples(fs_path, physical, seed, &mut out) {
+    let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    fcntl(&input, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+    let result = match send_samples(fs_path, physical, seed, &mut input, &mut out) {
         Err(Stop::Failure(failure)) => out.write_all(&Message::Failed(failure.to_string()).encode()),
-        Err(Stop::Output(error))    => Err(error),
+        Err(Stop::Pipe(error))      => Err(error),
         Ok(())                      => Ok(()),
     };
     // The process that started this one has exited
@@ -292,9 +313,31 @@ pub fn run(fs_path: &Path, physical: bool, seed: u32) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::fd::OwnedFd;
+
     use super::*;
 
     const STRIPE: u64 = 1 << 16;
+
+    #[test]
+    fn a_worker_forgets_when_it_is_asked() {
+        let (input, mut asks) = io::pipe().unwrap();
+        let mut input = File::from(OwnedFd::from(input));
+        fcntl(&input, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).unwrap();
+        let fs = File::open("/").unwrap();
+        let subvolumes = HashMap::from([(TOP_LEVEL, None)]);
+        let mut worker = Worker { fs: &fs, fs_path: Path::new("/"), space: Space::new(vec![]), subvolumes, unsent: vec![] };
+        worker.forget_if_asked(&mut input).unwrap();
+        assert_eq!((worker.subvolumes.len(), worker.unsent.len()), (1, 0));
+        asks.write_all(&[0, 0]).unwrap();
+        worker.forget_if_asked(&mut input).unwrap();
+        assert_eq!(worker.unsent, [Message::Forgot.encode(), Message::Forgot.encode()].concat());
+        assert!(worker.subvolumes.is_empty());
+        // The end doesn't ask for anything
+        drop(asks);
+        worker.forget_if_asked(&mut input).unwrap();
+        assert_eq!(worker.unsent.len(), 2 * Message::Forgot.encode().len());
+    }
 
     fn chunk(logical: u64, length: u64, flags: u64, stripes: &[(u64, u64)]) -> Chunk {
         Chunk { logical, length, flags, stripe_length: STRIPE, stripes: stripes.to_vec() }

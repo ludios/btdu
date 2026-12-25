@@ -2,12 +2,12 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use nix::errno::Errno;
@@ -23,7 +23,6 @@ use crate::disk_map::{Category, DiskMap};
 use crate::options::Resolution;
 use crate::paths::{GlobalPath, Paths, SubPathId};
 use crate::protocol::{Message, Sample, Use};
-use crate::random::Random;
 use crate::rules::PathRule;
 use crate::samples::Offset;
 
@@ -144,10 +143,17 @@ fn add_sample(data: &mut Datasets, sample: &Sample, rules: &[PathRule]) {
     live.disk_map.add(sample.sector, category, is_new);
 }
 
-/// Does what a message from a worker says. Returns an error if the worker can't go on.
-fn handle(message: Message, data: &mut Datasets, rules: &[PathRule]) -> Result<(), String> {
+/// Does what a message from a worker says. Returns an error if the worker can't go on. `asked` is
+/// [`Worker::asked`].
+fn handle(message: Message, asked: &mut usize, data: &mut Datasets, rules: &[PathRule]) -> Result<(), String> {
     match message {
-        // If they differ, a worker that started later knows the current size
+        Message::Forgot => {
+            assert!(*asked > 0, "nobody asked for this");
+            *asked -= 1;
+        }
+        // This can be about files that are deleted by now
+        Message::Subvolume { .. } | Message::Sample(_) if *asked > 0 => {}
+        // All workers send the same, unless btrfs changes the chunks while they start
         Message::Start { total_size }    => data.main.total_size = total_size,
         Message::Subvolume { id, place } => add_subvolume(&mut data.main, id, place),
         Message::Sample(sample)          => add_sample(data, &sample, rules),
@@ -160,18 +166,29 @@ fn handle(message: Message, data: &mut Datasets, rules: &[PathRule]) -> Result<(
 
 struct Worker {
     process: Child,
+    input: ChildStdin,
     output: ChildStdout,
     /// What it sent and wasn't decoded yet.
     received: Vec<u8>,
+    /// How often it was asked to forget the subvolumes, and hasn't done that yet.
+    asked: usize,
 }
 
 impl Worker {
-    /// Runs a program that sends messages to its standard output.
+    /// Runs a program that does what [`protocol`](crate::protocol) says.
     fn start(command: &mut Command) -> io::Result<Worker> {
-        let mut process = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+        let mut process = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+        let input  = process.stdin.take().expect("it is a pipe");
         let output = process.stdout.take().expect("it is a pipe");
         fcntl(&output, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
-        Ok(Worker { process, output, received: Vec::new() })
+        Ok(Worker { process, input, output, received: Vec::new(), asked: 0 })
+    }
+
+    /// Asks it to forget the subvolumes, and ignores what it sends before that.
+    fn forget(&mut self) {
+        // If it has exited, `receive` returns an error
+        let _ = self.input.write_all(&[0]);
+        self.asked += 1;
     }
 
     fn signal(&self, signal: Signal) -> nix::Result<()> {
@@ -195,7 +212,7 @@ impl Worker {
                 && let Some(message) = Message::decode(&mut rest)
                     .map_err(|error| format!("A sampling process sent a message that is damaged: {error}"))?
             {
-                handle(message, data, rules)?;
+                handle(message, &mut self.asked, data, rules)?;
             }
             let handled = self.received.len() - rest.len();
             self.received.drain(..handled);
@@ -221,8 +238,6 @@ impl Worker {
 pub struct Settings {
     /// One for each worker. They choose the places.
     pub seeds: Vec<u32>,
-    /// For the seeds of workers that replace others, which must choose other places.
-    pub random: Random,
     pub max_samples: Option<u64>,
     pub max_time: Option<Duration>,
     pub min_resolution: Option<Resolution>,
@@ -261,36 +276,22 @@ impl Sampler {
         data.live =
             Some(Live { is_paused: false, is_auto_mounted: self.settings.is_auto_mounted, disk_map: DiskMap::new() });
 
-        self.start_workers(main, &self.settings.seeds.clone())?;
+        for seed in &self.settings.seeds {
+            // This is the same program even if another version has replaced its file
+            let mut command = Command::new("/proc/self/exe");
+            command.arg0("btdu").args(["--subprocess", "--seed", &seed.to_string()]);
+            command.args(main.physical.then_some("--physical")).arg("--").arg(fs_path);
+            let worker = Worker::start(&mut command).map_err(|error| format!("Can't start a sampling process: {error}"));
+            self.workers.push(worker?);
+        }
         self.start = Instant::now();
         self.has_limits = true;
         Ok(())
     }
 
-    /// Starts one worker for each of `seeds`.
-    fn start_workers(&mut self, main: &Dataset<Main>, seeds: &[u32]) -> Result<(), String> {
-        for seed in seeds {
-            // This is the same program even if another version has replaced its file
-            let mut command = Command::new("/proc/self/exe");
-            command.arg0("btdu").args(["--subprocess", "--seed", &seed.to_string()]);
-            command.args(main.physical.then_some("--physical")).arg("--").arg(OsStr::from_bytes(&main.fs_path));
-            let worker = Worker::start(&mut command).map_err(|error| format!("Can't start a sampling process: {error}"));
-            self.workers.push(worker?);
-        }
-        Ok(())
-    }
-
-    /// Replaces the workers by new ones, if the main dataset isn't an import. This forgets samples
-    /// that weren't received yet, and what the workers knew about the filesystem. After an error,
-    /// the workers that did start go on.
-    pub fn replace_workers(&mut self, data: &Datasets) -> Result<(), String> {
-        if data.live.is_none() {
-            return Ok(());
-        }
-        self.stop();
-        let seeds: Vec<_> = self.settings.seeds.iter().map(|_| self.settings.random.next_u32()).collect();
-        self.start_workers(&data.main, &seeds)?;
-        self.keep_pause(data)
+    /// Makes sure that samples from now on aren't about files that were deleted before.
+    pub fn forget_deleted(&mut self) {
+        self.workers.iter_mut().for_each(Worker::forget);
     }
 
     /// Stops the workers if sampling is paused, because they may be running nevertheless.
@@ -507,11 +508,15 @@ mod tests {
         check(used(ROOT_TREE, Failure::new("Unresolvable root")), "~ROOT_TREE/~ERROR/Unresolvable root", Category::Error);
     }
 
+    /// A shell command that sends messages.
+    fn send(messages: &[Message]) -> String {
+        let bytes = messages.iter().flat_map(Message::encode).map(|byte| format!("\\{byte:03o}"));
+        format!("printf '{}'", bytes.collect::<String>())
+    }
+
     /// Starts a shell script that sends messages, and then runs the command `then`.
     fn worker(messages: &[Message], then: &str) -> Worker {
-        let bytes = messages.iter().flat_map(Message::encode).map(|byte| format!("\\{byte:03o}"));
-        let script = format!("printf '{}'; {then}", bytes.collect::<String>());
-        Worker::start(Command::new("sh").args(["-c", &script])).unwrap()
+        Worker::start(Command::new("sh").args(["-c", &format!("{}; {then}", send(messages))])).unwrap()
     }
 
     fn sampler(settings: Settings, workers: Vec<Worker>) -> Sampler {
@@ -523,7 +528,6 @@ mod tests {
     fn no_limits() -> Settings {
         Settings {
             seeds: vec![],
-            random: Random::new(0),
             max_samples: None,
             max_time: None,
             min_resolution: None,
@@ -571,6 +575,30 @@ mod tests {
         for process in &mut sampler.killed {
             assert_eq!(process.wait().unwrap().signal(), Some(Signal::SIGKILL as i32));
         }
+    }
+
+    #[test]
+    fn samples_from_before_a_deletion_are_ignored() {
+        let file = |name| Message::Sample(sample(DATA, vec![user(5, &[name])]));
+        let top = Message::Subvolume { id: 5, place: None };
+        let late = |id| Message::Subvolume { id, place: Some(SubvolumePlace { parent: 5, path: b"late".to_vec() }) };
+        let start = [Message::Start { total_size: 1 }, top.clone(), file("before")];
+        let first = [file("late"), late(300), Message::Forgot, top.clone(), late(301), file("between")];
+        let second = [Message::Forgot, top, file("after")];
+        let ask = "head -c 1 > /dev/null";
+        let then = format!("{ask}; {}; {ask}; {}; exec sleep 600", send(&first), send(&second));
+        let mut sampler = sampler(no_limits(), vec![worker(&start, &then)]);
+        let mut data = new_data();
+        receive(&mut sampler, &mut data, 1).unwrap();
+        // The worker follows the first request only after the second one was made
+        sampler.forget_deleted();
+        sampler.forget_deleted();
+        receive(&mut sampler, &mut data, 2).unwrap();
+        let tree = &data.main.tree;
+        let leaves = tree.ids().filter(|&node| tree.children(node).next().is_none());
+        let names: Vec<_> = leaves.map(|leaf| String::from_utf8_lossy(tree.name(leaf)).into_owned()).collect();
+        assert_eq!(names, ["before", "after"]);
+        assert_eq!(Vec::from_iter(data.main.subvolumes.keys()), [&5]);
     }
 
     #[test]

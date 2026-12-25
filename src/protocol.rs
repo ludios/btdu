@@ -1,5 +1,8 @@
 //! What a worker process sends to the process that started it.
 //!
+//! The other direction is simpler: each byte asks the worker to forget the subvolumes, because files
+//! were deleted.
+//!
 //! A message starts with the number of its bytes, in 4 bytes. The rest is as in [`encoding`].
 //!
 //! [`encoding`]: crate::encoding
@@ -25,6 +28,9 @@ pub enum Message {
         place: Option<SubvolumePlace>,
     },
     Sample(Sample),
+    /// The worker has forgotten the subvolumes. What comes after this isn't about the time before the
+    /// byte that asked for it. There is one such message for each byte.
+    Forgot,
     /// The worker can't go on, and exits. This is the reason.
     Failed(String),
 }
@@ -122,6 +128,7 @@ impl Message {
                 write_number(out, 3)?;
                 write_string(out, reason.as_bytes())?;
             }
+            Message::Forgot => write_number(out, 4)?,
         }
         Ok(())
     }
@@ -179,6 +186,7 @@ impl Message {
                 Message::Sample(Sample { chunk_flags, offset, sector, ignores_offset, uses, failure, duration })
             }
             3 => Message::Failed(read_text(&mut input)?),
+            4 => Message::Forgot,
             kind => return Err(format!("the kind {kind} is unknown")),
         };
         if !input.is_at_end()? {
@@ -212,6 +220,7 @@ mod tests {
                 failure: Some(failure),
                 duration: 1234,
             }),
+            Message::Forgot,
             Message::Failed("it is broken".to_string()),
         ];
         let sent: Vec<_> = messages.iter().flat_map(Message::encode).collect();
