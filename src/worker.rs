@@ -51,6 +51,37 @@ impl Zone {
     }
 }
 
+/// The zones, one after another.
+struct Space {
+    zones: Vec<Zone>,
+    /// Where each zone ends in the space.
+    ends: Vec<u64>,
+}
+
+impl Space {
+    fn new(zones: Vec<Zone>) -> Space {
+        let mut end = 0;
+        let ends = zones.iter().map(|zone| {
+            end += zone.length;
+            end
+        });
+        let ends = ends.collect();
+        Space { zones, ends }
+    }
+
+    fn size(&self) -> u64 {
+        self.ends.last().copied().unwrap_or(0)
+    }
+
+    /// Finds the flags of the chunk (see [`Zone`]) and the place at a position, which is less than
+    /// the size.
+    fn find(&self, position: u64) -> (u64, Offset) {
+        let index = self.ends.partition_point(|&end| end <= position);
+        let zone = &self.zones[index];
+        (zone.chunk_flags, zone.place(position - (self.ends[index] - zone.length)))
+    }
+}
+
 /// The parts of the space that btrfs makes from the devices.
 fn logical_zones(chunks: &[Chunk]) -> Vec<Zone> {
     let zone = |chunk: &Chunk| Zone {
@@ -116,9 +147,7 @@ struct Worker<'a> {
     fs: &'a File,
     /// The path at which the top-level subvolume is mounted.
     fs_path: &'a Path,
-    zones: Vec<Zone>,
-    /// Where each zone ends if they are put one after another.
-    ends: Vec<u64>,
+    space: Space,
     /// The paths of the subvolumes that the receiver knows. None for one that doesn't have a path.
     subvolumes: HashMap<u64, Option<Vec<u8>>>,
     /// Encoded messages that weren't sent yet.
@@ -126,10 +155,6 @@ struct Worker<'a> {
 }
 
 impl Worker<'_> {
-    fn total_size(&self) -> u64 {
-        self.ends.last().copied().unwrap_or(0)
-    }
-
     fn send(&mut self, message: Message) {
         self.unsent.extend(message.encode());
     }
@@ -174,14 +199,10 @@ impl Worker<'_> {
         Ok(())
     }
 
-    /// Finds out what is at a position, which is less than the total size.
+    /// Finds out what is at a position in the space, which is less than its size.
     fn sample(&mut self, position: u64) -> Sample {
         let start = Instant::now();
-        let index = self.ends.partition_point(|&end| end <= position);
-        let zone = &self.zones[index];
-        let flags = zone.chunk_flags;
-        let offset = zone.place(position - (self.ends[index] - zone.length));
-
+        let (flags, offset) = self.space.find(position);
         let mut uses = Vec::new();
         let mut failure = None;
         let mut ignores_offset = false;
@@ -195,7 +216,7 @@ impl Worker<'_> {
         Sample {
             chunk_flags: flags,
             offset,
-            sector: disk_map::sector(position, self.total_size()),
+            sector: disk_map::sector(position, self.space.size()),
             ignores_offset,
             uses,
             failure,
@@ -230,19 +251,13 @@ fn send_samples(fs_path: &Path, physical: bool, seed: u32, out: &mut File) -> Re
         path: fs_path.as_os_str().as_bytes().to_vec(),
         ..Failure::new("open")
     })?;
-    let zones = zones(&fs, physical)?;
-    let mut end = 0;
-    let ends = zones.iter().map(|zone| {
-        end += zone.length;
-        end
-    });
-    let ends = ends.collect();
-    let mut worker = Worker { fs: &fs, fs_path, zones, ends, subvolumes: HashMap::new(), unsent: Vec::new() };
-    let total_size = worker.total_size();
+    let space = Space::new(zones(&fs, physical)?);
+    let total_size = space.size();
     if total_size == 0 {
         return Err(Failure::new("The filesystem has no chunks").into());
     }
 
+    let mut worker = Worker { fs: &fs, fs_path, space, subvolumes: HashMap::new(), unsent: Vec::new() };
     worker.send(Message::Start { total_size });
     let mut random = Random::new(seed);
     loop {
@@ -310,6 +325,14 @@ mod tests {
         assert_eq!(zones[1].place(STRIPE * 3 + 7), place);
         let place = Offset { logical: (1 << 40) + STRIPE * 2, device: 2, physical: STRIPE * 7 };
         assert_eq!(zones[2].place(STRIPE * 2), place);
+
+        let space = Space::new(zones.clone());
+        assert_eq!(space.size(), STRIPE * 21);
+        for zone in &zones {
+            let (start, end) = (zone.start.physical, zone.start.physical + zone.length);
+            assert_eq!(space.find(start), (zone.chunk_flags, zone.start));
+            assert_eq!(space.find(end - 1), (zone.chunk_flags, zone.place(zone.length - 1)));
+        }
 
         // The size of the device can be unknown
         assert_eq!(device_zones(&device, 0, &extents, &chunks).unwrap(), zones[..4]);
