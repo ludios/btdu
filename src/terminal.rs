@@ -387,16 +387,27 @@ impl Dialog<'_, '_> {
         self.terminal.output.write_all(text.as_bytes())
     }
 
-    /// Reads a line, without spaces at its ends. Returns None if the user pressed Ctrl+C or Ctrl+D
-    /// instead.
+    /// Reads a line, without whitespace at its ends. Returns None if the user pressed Ctrl+C or
+    /// Ctrl+D instead.
     pub fn read_line(&mut self) -> io::Result<Option<Vec<u8>>> {
-        // The terminal lets the user edit the line, and only then sends it
-        if !self.wait()? {
-            return Ok(None);
+        let mut line = Vec::new();
+        loop {
+            // The terminal lets the user edit the line, and usually sends it only when it is
+            // complete. But it also sends what was typed before the question
+            if !self.wait()? {
+                return Ok(None);
+            }
+            let mut buffer = [0; 4096];
+            let length = self.terminal.input.read(&mut buffer)?;
+            if length == 0 {
+                return Ok(None);
+            }
+            line.extend_from_slice(&buffer[..length]);
+            // The Enter key is a carriage return if it was pressed before the question
+            if let Some(end) = line.iter().position(|byte| b"\r\n".contains(byte)) {
+                return Ok(Some(line[..end].trim_ascii().to_vec()));
+            }
         }
-        let mut line = vec![0; 4096];
-        let length = self.terminal.input.read(&mut line)?;
-        Ok((length > 0).then(|| line[..length].trim_ascii().to_vec()))
     }
 
     /// Waits for a key.
@@ -424,6 +435,10 @@ impl Dialog<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use nix::pty::openpty;
+
     use super::*;
 
     #[test]
@@ -447,6 +462,37 @@ mod tests {
             input = [b"q", start.as_bytes()].concat();
             assert_eq!(keys(&input), (vec![Char('q')], start.as_bytes().to_vec()));
         }
+    }
+
+    #[test]
+    fn a_line_is_complete_when_enter_is_pressed() {
+        let read_line = |before: &[u8], after: &[u8]| {
+            let terminal = openpty(None, None).unwrap();
+            let mut keys = File::from(terminal.master);
+            let input = File::from(terminal.slave);
+            let output = input.try_clone().unwrap();
+            let signals = Signals::catch().unwrap();
+            let settings = tcgetattr(&input).unwrap();
+            let mut terminal = Terminal { input, output, signals: &signals, settings, shown: None, unread: Vec::new() };
+            terminal.enter().unwrap();
+            keys.write_all(before).unwrap();
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    thread::sleep(Duration::from_millis(50));
+                    keys.write_all(after).unwrap();
+                });
+                let line = terminal.suspend(|ask| ask.read_line()).unwrap().unwrap();
+                line.map(|line| String::from_utf8(line).unwrap())
+            })
+        };
+        assert_eq!(read_line(b"", b" a b \n").as_deref(), Some("a b"));
+        assert_eq!(read_line(b"", b"\n").as_deref(), Some(""));
+        assert_eq!(read_line(b"a", b"b\n").as_deref(), Some("ab"));
+        assert_eq!(read_line(b"a\rb", b"").as_deref(), Some("a"));
+        // Ctrl+D sends what there is, or the end of the input if there is nothing
+        assert_eq!(read_line(b"", b"a\x04b\n").as_deref(), Some("ab"));
+        assert_eq!(read_line(b"", b"\x04"), None);
+        assert_eq!(read_line(b"a", b"\x04"), None);
     }
 
     #[test]
