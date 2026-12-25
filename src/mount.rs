@@ -4,10 +4,11 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use nix::errno::Errno;
+use nix::fcntl::OFlag;
 use nix::mount::{MsFlags, mount};
 use nix::sched::{CloneFlags, unshare};
 
@@ -110,7 +111,9 @@ fn examine(path: &Path, mounts: &[Mount]) -> Result<Target, String> {
     if metadata.file_type().is_block_device() {
         return Ok(Target::Device);
     }
-    let file = File::open(path).map_err(|error| format!("Can't open '{}': {error}", path.display()))?;
+    // Otherwise this waits if it is a FIFO
+    let file = File::options().read(true).custom_flags(OFlag::O_NONBLOCK.bits()).open(path);
+    let file = file.map_err(|error| format!("Can't open '{}': {error}", path.display()))?;
     if !btrfs::is_btrfs(&file).map_err(|error| format!("Can't examine '{}': {error}", path.display()))? {
         return Err(format!("{} is not a btrfs filesystem", path.display()));
     }
@@ -370,5 +373,11 @@ mod tests {
         let error = |path| open_top_level(Path::new(path), [0; 16]).unwrap_err();
         assert!(error("/nonexistent/btdu-test").starts_with("Can't open '/nonexistent/btdu-test': "));
         assert_eq!(error("/proc"), "/proc is not a btrfs filesystem");
+
+        let fifo = env::temp_dir().join(format!("btdu-test-fifo-{}", std::process::id()));
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let result = open_top_level(&fifo, [0; 16]);
+        fs::remove_file(&fifo).unwrap();
+        assert!(result.unwrap_err().starts_with(fifo.to_str().unwrap()));
     }
 }
