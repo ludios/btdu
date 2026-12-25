@@ -121,11 +121,12 @@ pub struct DeletedPaths {
 impl DeletedPaths {
     /// Adds a path. `names` lead to it from the root of the filesystem, which can't be deleted.
     pub fn insert<'a>(&mut self, names: impl IntoIterator<Item = &'a [u8]>) {
-        let mut entry = self;
+        let mut entry = &mut *self;
         for name in names {
             entry = entry.below.entry(name.to_vec()).or_default();
         }
         entry.is_deleted = true;
+        assert!(!self.is_deleted, "the root can't be deleted");
     }
 
     /// Whether the path that `names` lead to is gone.
@@ -198,6 +199,15 @@ pub struct Dataset<D> {
     /// How many groups were linked again, while the tree is being computed again.
     rebuilt_groups: Option<usize>,
 }
+
+// There can be millions of these
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(size_of::<TreeNode<Main>>() == 12);
+    assert!(size_of::<Link<Main>>() == 8);
+    assert!(size_of::<Group<Main>>() == 136);
+    assert!(size_of::<GlobalPath<Main>>() == 8);
+};
 
 impl<D> Dataset<D> {
     pub fn new() -> Dataset<D> {
@@ -449,6 +459,20 @@ impl<D> Dataset<D> {
         }
     }
 
+    /// Whether an item is marked, or None if that depends only on the directory that contains it.
+    pub fn own_mark(&self, node: TreeNodeId<D>) -> Option<bool> {
+        match self.tree.data(node).mark {
+            Mark::Inherited => None,
+            Mark::Marked    => Some(true),
+            Mark::Unmarked  => Some(false),
+        }
+    }
+
+    /// Whether an item is marked, itself or because a directory that contains it is.
+    pub fn is_marked(&self, node: TreeNodeId<D>) -> bool {
+        self.tree.ancestors(node).find_map(|node| self.own_mark(node)) == Some(true)
+    }
+
     /// Counts samples of a linked group that were not counted since a mark changed.
     fn count_marked(&mut self, id: GroupId<D>, data: &SampleData) {
         self.mark_samples += data.samples;
@@ -463,8 +487,9 @@ impl<D> Dataset<D> {
     /// Adds a sample, and returns whether it is the first one of its group.
     ///
     /// `root` is the node that `paths` are relative to. `paths` are all paths that use the data,
-    /// each as often as it uses it. `duration` is in units of 100 nanoseconds. `rules` choose the
-    /// representative of a new group.
+    /// each as often as it uses it; this sorts them. `offset` is where the sample is, and
+    /// `duration` how long btdu took to find `paths`, in units of 100 nanoseconds. `rules` choose
+    /// the representative of a new group.
     pub fn add_sample(
         &mut self,
         root: TreeNodeId<D>,
@@ -473,6 +498,7 @@ impl<D> Dataset<D> {
         duration: u64,
         rules: &[PathRule],
     ) -> bool {
+        assert!(self.rebuilt_groups.is_none(), "the tree is being computed again");
         paths.sort_unstable_by_key(|path| path.key());
         let known = self.find_group(root, paths);
         let group = known.unwrap_or_else(|| {
@@ -495,7 +521,9 @@ impl<D> Dataset<D> {
     /// Adds a group from a file.
     ///
     /// `root` is the node that `paths` are relative to, and `representative` the position of the
-    /// path that represents the group.
+    /// path that represents the group. `data` are its samples. `seen` has a number for each of
+    /// `data.offsets`: how many samples there were once that one was taken, or 0 if there is none.
+    /// New samples never become part of the group.
     pub fn import_group(
         &mut self,
         root: TreeNodeId<D>,
@@ -504,6 +532,7 @@ impl<D> Dataset<D> {
         data: SampleData,
         seen: [u64; HISTORY],
     ) {
+        assert!(self.rebuilt_groups.is_none(), "the tree is being computed again");
         let representative = paths[representative];
         paths.sort_unstable_by_key(|path| path.key());
         let position = paths.iter().position(|&path| path == representative);
@@ -621,60 +650,6 @@ impl<D> Dataset<D> {
         self.fs_id = [0; 16];
     }
 
-    /// Takes deleted paths out of the tree. Data that is still used by others now counts for them.
-    ///
-    /// `rules` choose a new representative of a group if the old one was deleted. The caller must
-    /// also call [`Self::forget_marked`].
-    pub fn evict(&mut self, deleted: &DeletedPaths, rules: &[PathRule]) {
-        assert!(self.rebuilt_groups.is_none(), "the tree is being computed again");
-        // Take all groups with deleted paths out before putting any back. Until then, the totals
-        // are wrong, and putting a group back can store totals
-        let mut evicted = Vec::new();
-        for id in self.groups.ids() {
-            let range = self.groups[id].path_range();
-            let is_kept: Vec<_> =
-                self.group_paths[range.clone()].iter().map(|&path| !deleted.contains(&self.paths.names(path))).collect();
-            if is_kept.iter().all(|&kept| kept) {
-                continue;
-            }
-            if self.groups[id].data.samples > 0 {
-                self.forget_group(id);
-                let data = self.change_group(id, |group| mem::take(&mut group.data));
-                self.change_totals(id, &data, Change::Remove);
-                evicted.push((id, data));
-            }
-            self.drop_paths(id, &is_kept, rules);
-        }
-        let roots = mem::take(&mut self.roots);
-        for &root in &roots {
-            self.unlink_deleted(root, deleted);
-        }
-        self.roots = roots;
-
-        for (id, data) in evicted {
-            let range = self.groups[id].path_range();
-            if let Some(same) = self.find_group(self.groups[id].root, &self.group_paths[range]) {
-                let seen = self.groups[id].seen;
-                self.change_group(same, |group| {
-                    let mut history = group.history();
-                    history.merge(&History { offsets: data.offsets, seen });
-                    group.seen = history.seen;
-                    group.data.offsets = history.offsets;
-                    group.data.samples  += data.samples;
-                    group.data.duration += data.duration;
-                });
-                self.change_totals(same, &data, Change::Add);
-                continue;
-            }
-            self.remember_group(id);
-            if self.groups[id].representative_node.is_none() {
-                self.link(id);
-            }
-            self.change_group(id, |group| group.data = data);
-            self.change_totals(id, &data, Change::Add);
-        }
-    }
-
     /// Drops the paths of a group for which `is_kept` is false. If none is left, the data now
     /// belongs to `<DELETED>`.
     fn drop_paths(&mut self, id: GroupId<D>, is_kept: &[bool], rules: &[PathRule]) {
@@ -727,21 +702,61 @@ impl<D> Dataset<D> {
         }
     }
 
-    // Marks
+    /// Takes deleted paths out of the tree. Data that is still used by others now counts for them.
+    ///
+    /// `rules` choose a new representative of a group if the old one was deleted. The caller must
+    /// also call [`Self::forget_marked`], and not use the ids of deleted nodes any more.
+    pub fn evict(&mut self, deleted: &DeletedPaths, rules: &[PathRule]) {
+        assert!(self.rebuilt_groups.is_none(), "the tree is being computed again");
+        // Take all groups with deleted paths out before putting any back. Until then, the totals
+        // are wrong, and putting a group back can store totals
+        let mut evicted = Vec::new();
+        for id in self.groups.ids() {
+            let range = self.groups[id].path_range();
+            let is_kept: Vec<_> =
+                self.group_paths[range.clone()].iter().map(|&path| !deleted.contains(&self.paths.names(path))).collect();
+            if is_kept.iter().all(|&kept| kept) {
+                continue;
+            }
+            if self.groups[id].data.samples > 0 {
+                self.forget_group(id);
+                let data = self.change_group(id, |group| mem::take(&mut group.data));
+                self.change_totals(id, &data, Change::Remove);
+                evicted.push((id, data));
+            }
+            self.drop_paths(id, &is_kept, rules);
+        }
+        let roots = mem::take(&mut self.roots);
+        for &root in &roots {
+            self.unlink_deleted(root, deleted);
+        }
+        self.roots = roots;
 
-    /// Whether an item is marked, itself or because a directory that contains it is.
-    pub fn is_marked(&self, node: TreeNodeId<D>) -> bool {
-        self.tree.ancestors(node).find_map(|node| self.own_mark(node)) == Some(true)
-    }
-
-    /// Whether an item is marked, or None if that depends only on the directory that contains it.
-    pub fn own_mark(&self, node: TreeNodeId<D>) -> Option<bool> {
-        match self.tree.data(node).mark {
-            Mark::Inherited => None,
-            Mark::Marked    => Some(true),
-            Mark::Unmarked  => Some(false),
+        for (id, data) in evicted {
+            let range = self.groups[id].path_range();
+            if let Some(same) = self.find_group(self.groups[id].root, &self.group_paths[range]) {
+                let seen = self.groups[id].seen;
+                self.change_group(same, |group| {
+                    let mut history = group.history();
+                    history.merge(&History { offsets: data.offsets, seen });
+                    group.seen = history.seen;
+                    group.data.offsets = history.offsets;
+                    group.data.samples  += data.samples;
+                    group.data.duration += data.duration;
+                });
+                self.change_totals(same, &data, Change::Add);
+                continue;
+            }
+            self.remember_group(id);
+            if self.groups[id].representative_node.is_none() {
+                self.link(id);
+            }
+            self.change_group(id, |group| group.data = data);
+            self.change_totals(id, &data, Change::Add);
         }
     }
+
+    // Marks
 
     /// Marks an item and everything below it, or removes their marks. The caller must also call
     /// [`Self::forget_marked`].

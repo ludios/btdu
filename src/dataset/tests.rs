@@ -396,10 +396,11 @@ fn random_operations_give_the_same_tree_as_computing_it_from_the_samples() {
     let mut operations = [0; 5];
     let number = |name: &str, default| std::env::var(name).map_or(default, |value| value.parse().unwrap());
     let first = number("FIRST", 0);
-    for seed in first..first + number("RUNS", 1000) {
+    let runs = number("RUNS", 1000);
+    for seed in first..first + runs {
         for (sum, count) in operations.iter_mut().zip(run(seed)) {
             *sum += count;
         }
     }
-    assert!(operations.iter().all(|&count| count > 100), "{operations:?}");
+    assert!(runs < 1000 || operations.iter().all(|&count| count > 100), "{operations:?}");
 }
