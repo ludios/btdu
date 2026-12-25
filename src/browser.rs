@@ -803,13 +803,20 @@ impl Browser {
     pub fn handle_key(&mut self, key: Key, data: &mut Datasets) -> Option<Request> {
         self.message = None;
         let is_popup_shown = mem::take(&mut self.is_popup_shown);
+        // Any other key than the one to confirm answers a question
+        let is_question = match &self.popup {
+            Some(Popup::Restart | Popup::Delete { .. }) => true,
+            Some(Popup::Deletion { deletion, .. })      => deletion.is_asking(),
+            _                                           => false,
+        };
         match key {
+            Key::Ctrl('c') => return Some(Request::Abort),
+            _ if is_question => {}
             Key::Char('p') if data.live.is_some() => return Some(Request::TogglePause),
             Key::Char('p') => {
                 self.show_message("Viewing an imported file, cannot pause / unpause");
                 return None;
             }
-            Key::Ctrl('c') => return Some(Request::Abort),
             Key::Ctrl('l') => return Some(Request::Redraw),
             Key::Ctrl('z') => return Some(Request::Suspend),
             _ => {}

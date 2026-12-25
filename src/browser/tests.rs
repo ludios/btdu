@@ -389,7 +389,7 @@ fn sampling_can_be_paused_and_restarted() {
     assert!(session.draw(100, 24).contains("Restart sampling? Collected samples will be cleared"));
     assert_eq!(session.press("Y"), Some(Request::Restart));
     assert_eq!(session.press("Y"), None);
-    for key in ["y", "n", "Esc"] {
+    for key in ["y", "n", "Esc", "p"] {
         session.press("R");
         assert_eq!(session.press(key), None);
         assert_eq!(session.message(), "Sampling restart cancelled.");
