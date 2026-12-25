@@ -17,14 +17,14 @@ fn prefer(path: &str) -> Vec<PathRule> {
     vec![PathRule::parse(RuleKind::Prefer, OsStr::new(path), Path::new("/")).unwrap()]
 }
 
-fn global_paths(data: &mut Dataset<Main>, paths: &[&str]) -> Vec<GlobalPath<Main>> {
+fn global_paths<D>(data: &mut Dataset<D>, paths: &[&str]) -> Vec<GlobalPath<D>> {
     let sub_paths = &mut data.paths.sub_paths;
     let top = sub_paths.root();
     paths.iter().map(|path| GlobalPath { parent: None, sub_path: sub_paths.find_or_add_path(top, names(path)) }).collect()
 }
 
 /// Adds a sample of data that `paths`, relative to `root`, use.
-fn sample(data: &mut Dataset<Main>, root: &str, paths: &[&str], number: u64, rules: &[PathRule]) -> bool {
+pub fn sample<D>(data: &mut Dataset<D>, root: &str, paths: &[&str], number: u64, rules: &[PathRule]) -> bool {
     let root = data.tree.find_or_add_path(data.tree.root(), names(root));
     let mut paths = global_paths(data, paths);
     data.add_sample(root, &mut paths, offset(number), 7, rules)

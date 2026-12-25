@@ -93,6 +93,10 @@ impl<D, T> Arena<D, T> {
         self.items.len()
     }
 
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &T> {
+        self.items.iter()
+    }
+
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
         self.items.iter_mut()
     }
@@ -114,6 +118,33 @@ impl<D, T> Index<Id<D, T>> for Arena<D, T> {
 impl<D, T> IndexMut<Id<D, T>> for Arena<D, T> {
     fn index_mut(&mut self, id: Id<D, T>) -> &mut T {
         &mut self.items[id.position()]
+    }
+}
+
+/// A value for each item of an [`Arena<D, T>`].
+pub struct SideTable<D, T, V> {
+    values: Vec<V>,
+    kind:   PhantomData<fn() -> (D, T)>,
+}
+
+impl<D, T, V: Clone> SideTable<D, T, V> {
+    /// Makes a table for an arena that has `len` items. All get the same `value`.
+    pub fn new(len: usize, value: V) -> SideTable<D, T, V> {
+        SideTable { values: vec![value; len], kind: PhantomData }
+    }
+}
+
+impl<D, T, V> Index<Id<D, T>> for SideTable<D, T, V> {
+    type Output = V;
+
+    fn index(&self, id: Id<D, T>) -> &V {
+        &self.values[id.position()]
+    }
+}
+
+impl<D, T, V> IndexMut<Id<D, T>> for SideTable<D, T, V> {
+    fn index_mut(&mut self, id: Id<D, T>) -> &mut V {
+        &mut self.values[id.position()]
     }
 }
 

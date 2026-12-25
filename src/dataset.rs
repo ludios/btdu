@@ -18,7 +18,7 @@ use crate::rules::PathRule;
 use crate::samples::{HISTORY, History, Offset, SampleData, SampleType};
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 /// The dataset that btdu samples or imports.
 pub struct Main;
@@ -63,20 +63,20 @@ struct Link<D> {
 }
 
 /// All samples of data that is used by the same paths.
-struct Group<D> {
+pub struct Group<D> {
     /// The node that the paths are relative to.
-    root: TreeNodeId<D>,
+    pub root: TreeNodeId<D>,
     /// Where the paths are in [`Dataset::group_paths`].
     first_path: usize,
     /// How many paths there are. A path is there as often as it uses the data.
     path_count: u32,
     /// Which of the paths the samples count for, unless --expert is used.
-    representative: u32,
+    pub representative: u32,
     /// The node of that path, or None if the group isn't linked.
     representative_node: Option<TreeNodeId<D>>,
-    data: SampleData,
+    pub data: SampleData,
     /// When the samples in `data.offsets` were taken: see [`History`].
-    seen: [u64; HISTORY],
+    pub seen: [u64; HISTORY],
 }
 
 impl<D> Group<D> {
@@ -263,9 +263,9 @@ impl<D> Dataset<D> {
                     histories[kind as usize].merge(&group.history());
                 }
             }
-            let share = f64::from(uses) / f64::from(group.path_count);
-            totals.distributed_samples  += group.data.samples as f64 * share;
-            totals.distributed_duration += group.data.duration as f64 * share;
+            let share = |amount| amount as f64 * f64::from(uses) / f64::from(group.path_count);
+            totals.distributed_samples  += share(group.data.samples);
+            totals.distributed_duration += share(group.data.duration);
         }
         for kind in SampleType::ALL {
             totals.get_mut(kind).offsets = histories[kind as usize].offsets;
@@ -292,6 +292,15 @@ impl<D> Dataset<D> {
     /// How many samples there are.
     pub fn total_samples(&self) -> u64 {
         self.totals(self.tree.root()).get(SampleType::Represented).samples
+    }
+
+    /// About how many bytes a number of samples stands for.
+    pub fn size(&self, samples: f64) -> f64 {
+        let total_samples = self.total_samples();
+        if total_samples == 0 {
+            return 0.0;
+        }
+        samples * self.total_size as f64 / total_samples as f64
     }
 
     /// Makes `node`, and each directory that contains it, store its totals if computing them would
@@ -502,6 +511,16 @@ impl<D> Dataset<D> {
         self.count_marked(group, &data);
     }
 
+    /// All groups, in the order in which they were added.
+    pub fn groups(&self) -> impl ExactSizeIterator<Item = &Group<D>> {
+        self.groups.iter()
+    }
+
+    /// The paths of a group. A path is there as often as it uses the data.
+    pub fn group_paths(&self, group: &Group<D>) -> &[GlobalPath<D>] {
+        &self.group_paths[group.path_range()]
+    }
+
     pub fn group_count(&self) -> usize {
         self.groups.len()
     }
@@ -693,8 +712,16 @@ impl<D> Dataset<D> {
 
     /// Whether an item is marked, itself or because a directory that contains it is.
     pub fn is_marked(&self, node: TreeNodeId<D>) -> bool {
-        let own = self.tree.ancestors(node).map(|node| self.tree.data(node).mark).find(|&mark| mark != Mark::Inherited);
-        own == Some(Mark::Marked)
+        self.tree.ancestors(node).find_map(|node| self.own_mark(node)) == Some(true)
+    }
+
+    /// Whether an item is marked, or None if that depends only on the directory that contains it.
+    pub fn own_mark(&self, node: TreeNodeId<D>) -> Option<bool> {
+        match self.tree.data(node).mark {
+            Mark::Inherited => None,
+            Mark::Marked    => Some(true),
+            Mark::Unmarked  => Some(false),
+        }
     }
 
     /// Marks an item and everything below it, or removes their marks. The caller must also call
@@ -725,11 +752,10 @@ impl<D> Dataset<D> {
         let mut marks = Vec::new();
         let mut rest = vec![self.tree.root()];
         while let Some(node) = rest.pop() {
-            let data = self.tree.data(node);
-            if data.mark != Mark::Inherited {
-                marks.push((node, data.mark == Mark::Marked));
+            if let Some(marked) = self.own_mark(node) {
+                marks.push((node, marked));
             }
-            if data.has_marks_below {
+            if self.tree.data(node).has_marks_below {
                 let first = rest.len();
                 rest.extend(self.tree.children(node));
                 rest[first..].reverse();
