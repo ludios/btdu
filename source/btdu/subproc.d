@@ -764,6 +764,87 @@ unittest
 		["other": 1, "d/kept/z": 1, "d/kept/yy": 1]);
 }
 
+// Random deletions give the same tree as computing it from the remaining paths
+unittest
+{
+	import std.array : array;
+	import std.random : Random, randomSample, uniform;
+
+	static immutable directories = ["a", "b", "a/c", "b/c", "b/c/d"];
+	string[] files;
+	foreach (directory; directories)
+		foreach (file; ["f", "gg", "hhh"])
+			files ~= directory ~ "/" ~ file;
+
+	foreach (seed; 0 .. 300)
+	{
+		auto rng = Random(seed);
+		resetSamplingState();
+		expert = seed % 2 == 1;
+		auto root = browserRootPtr.appendName(format!"\0random %d"(seed));
+
+		string[][] groups; // the remaining paths of each group
+		foreach (_; 0 .. uniform(1, 12, rng))
+		{
+			auto group = files.randomSample(uniform(1, 5, rng), rng).array;
+			if (groups.canFind(group))
+				continue;
+			groups ~= group;
+			addTestGroup(root, group);
+		}
+
+		void check(string when)
+		{
+			ulong[string] expected;
+			foreach (group; groups)
+			{
+				auto paths = group.map!(path => GlobalPath(null, subPathRoot.appendPath(path))).array;
+				expected[paths.length ? group[selectRepresentativeIndex(paths)] : "\0DELETED"]++;
+			}
+			auto leaves = getTestLeaves(root);
+			assert(leaves == expected,
+				format!"seed %d, %s: got %s, expected %s"(seed, when, leaves, expected));
+		}
+
+		check("before deleting");
+		foreach (deletion; 0 .. 4)
+		{
+			auto item = uniform(0, 2, rng)
+				? files[uniform(0, $, rng)]
+				: directories[uniform(0, $, rng)];
+			auto node = root.appendPath!true(subPathRoot.appendPath(item));
+			if (!node)
+				continue;
+			static bool contains(string item, string path) { return path == item || path.startsWith(item ~ "/"); }
+
+			// Sometimes delete using marks, with a negative mark on something in the item
+			auto excluded = files[uniform(0, $, rng)];
+			auto excludedNode = root.appendPath!true(subPathRoot.appendPath(excluded));
+			auto useMarks = excludedNode && excluded != item && contains(item, excluded);
+			if (useMarks)
+			{
+				node.setMark(true);
+				excludedNode.setMark(false);
+			}
+			BrowserPath.remove([node], useMarks);
+			foreach (ref group; groups)
+				group = group.filter!(path => !contains(item, path) || (useMarks && path == excluded)).array;
+			check(format!"after deletion %d (%s, excluded: %s)"(deletion, item, useMarks ? excluded : null));
+			root.setMark(false);
+
+			if (uniform(0, 2, rng))
+			{
+				auto rule = parsePathPattern("/fs/" ~ directories[uniform(0, $, rng)], "/fs");
+				setTestRules([PathRule(PathRule.Type.prefer, rule)]);
+				check(format!"after the rule change following deletion %d"(deletion));
+			}
+		}
+		pathRules = null;
+	}
+	resetSamplingState();
+	expert = false;
+}
+
 // Deletion works after a rule change has moved samples to another copy
 unittest
 {

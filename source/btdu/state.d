@@ -20,8 +20,10 @@
 module btdu.state;
 
 
+import std.algorithm.searching : any;
 import std.format : format;
 import std.functional : memoize;
+import std.range : iota;
 import std.traits : EnumMembers;
 
 import ae.utils.appender : FastAppender;
@@ -574,19 +576,26 @@ void evictDeletedPaths(bool obeyMarks)
 		return node.deleted || (obeyMarks && node.getEffectiveMark());
 	}
 
+	/// A group which was taken out of the tree and the HashMap.
+	struct EvictedGroup
+	{
+		SharingGroup* group;
+		SampleData data; /// Its sample data. `group.data` is empty until it is back in the tree.
+	}
+	EvictedGroup[] evictedGroups;
+
+	// Take out all groups with deleted paths before putting any back. Putting one back can
+	// create a node, and then its parent adds up the samples of its children. A child
+	// must not have samples from a group which isn't back yet, or be unable to reach some
+	// of its groups because it was deleted from one of them.
 	foreach (ref group; sharingGroupAllocator[])
 	{
-		size_t numKept = 0;
-		while (numKept < group.paths.length && !isDeleted(group, numKept))
-			numKept++;
-		if (numKept == group.paths.length)
+		if (!iota(group.paths.length).any!(i => isDeleted(group, i)))
 			continue;
 
 		// Tombstones (see below) have no samples to move, and aren't in the HashMap.
 		// Still edit their paths, because rebuilding and exporting include them.
-		auto isTombstone = group.data.samples == 0;
-
-		if (!isTombstone)
+		if (group.data.samples)
 		{
 			// 1. Un-ingest: Remove this group's sample contribution
 			unpopulateBrowserPathsFromSharingGroup(
@@ -596,22 +605,29 @@ void evictDeletedPaths(bool obeyMarks)
 				group.data.offsets[],
 				group.data.duration
 			);
+			evictedGroups ~= EvictedGroup(&group, group.data);
+			group.data = SampleData.init;
 
 			// 2. Unhash: Remove from the sharingGroups global HashMap before modifying paths
 			sharingGroups.remove(SharingGroup.Paths(&group));
 		}
 
 		// 3. In-place delete all deleted paths
-		foreach (i; numKept + 1 .. group.paths.length)
-			if (!isDeleted(group, i))
-			{
-				group.paths[numKept] = group.paths[i];
-				group.pathData[numKept] = group.pathData[i];
-				numKept++;
-			}
+		size_t numKept = 0;
+		auto representativeIndex = size_t.max;
+		foreach (i; 0 .. group.paths.length)
+		{
+			if (isDeleted(group, i))
+				continue;
+			if (i == group.representativeIndex)
+				representativeIndex = numKept;
+			group.paths[numKept] = group.paths[i];
+			group.pathData[numKept] = group.pathData[i];
+			numKept++;
+		}
 		group.paths = group.paths[0 .. numKept];
 
-		// 4. Handle empty group
+		// 4. Handle empty group or deleted representative
 		if (group.paths.length == 0)
 		{
 			// The group is now empty.
@@ -621,25 +637,29 @@ void evictDeletedPaths(bool obeyMarks)
 			group.paths[0] = GlobalPath(null, subPathRoot.appendName("\0DELETED"));
 			group.pathData[0] = SharingGroup.PathData.init;  // Will be set by re-ingestion
 		}
-		group.representativeIndex = selectRepresentativeIndex(group.paths);
+		if (representativeIndex == size_t.max)
+			representativeIndex = selectRepresentativeIndex(group.paths);
+		group.representativeIndex = representativeIndex;
+	}
 
-		if (isTombstone)
-			continue;
-
+	foreach (ref evicted; evictedGroups)
+	{
+		auto group = evicted.group;
 		// 5. Check for merge with existing group
-		auto existingGroupPtr = SharingGroup.Paths(&group) in sharingGroups;
+		auto existingGroupPtr = SharingGroup.Paths(group) in sharingGroups;
 		if (existingGroupPtr)
 		{
 			// Merge into existing group (including offsets based on lastSeen)
 			auto existingGroup = existingGroupPtr.group;
-			existingGroup.mergeFrom(&group);
+			group.data = evicted.data;
+			existingGroup.mergeFrom(group);
 			// Re-ingest existing group with additional samples
 			populateBrowserPathsFromSharingGroup(
 				existingGroup,
 				false,  // needsLinking = false (existingGroup is already linked)
-				group.data.samples,
-				group.data.offsets[],
-				group.data.duration
+				evicted.data.samples,
+				evicted.data.offsets[],
+				evicted.data.duration
 			);
 			// Leave the original group in place as a tombstone.
 			// It remains in paths' firstSharingGroup chains (via pathData[i].next),
@@ -655,18 +675,19 @@ void evictDeletedPaths(bool obeyMarks)
 		else
 		{
 			// 6. Rehash and re-ingest
-			sharingGroups.insert(SharingGroup.Paths(&group));
+			sharingGroups.insert(SharingGroup.Paths(group));
 			// If the representative has a node, then the group is already linked to it.
 			// Otherwise (<DELETED>, or a new representative in non-expert mode),
 			// re-ingestion needs to create the node and link the group.
 			auto needsLinking = group.pathData[group.representativeIndex].path is null;
 			populateBrowserPathsFromSharingGroup(
-				&group,
+				group,
 				needsLinking,
-				group.data.samples,
-				group.data.offsets[],
-				group.data.duration
+				evicted.data.samples,
+				evicted.data.offsets[],
+				evicted.data.duration
 			);
+			group.data = evicted.data;
 		}
 	}
 }
