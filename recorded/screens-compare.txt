@@ -335,7 +335,7 @@
 26                                                  ║
 27  Full path: /mnt/btdu test/.git subvolume 0      ║
 --- Space
- 0 {r} ? in 1 marked item                                                             [COMPARE]  [IMPORT]
+ 0 {r} ~9.301 GB (±3.286 GB) in 1 marked item                                         [COMPARE]  [IMPORT]
  9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║+   +7.137 GB [    |>   ] /.git subvolume 0
 10  Shared      │ ~{b}63.42 GB{}            │ 168        ║{r}    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi{}
 15 ═══{r} Selected: {br}a-very-long-directory-name-tha…{r} {}═══╣
@@ -348,7 +348,6 @@
 25  Delta:        {b}+29.51 GB{} (+697.3%)               ║
 27  Full path: /mnt/btdu test/a-very-long-directory-║
 --- P
- 0 {r} ~9.301 GB (±3.286 GB) in 1 marked item                                         [COMPARE]  [IMPORT]
  3  {b}block group{}, which mostly contains file data.   ║    -13.33 GB [  <<|    ] /� subvolume 1
  4                                                  ║    -11.51 GB [  <<|    ] /README.md
  9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║+   +8.696 GB [    |>   ] /.git subvolume 0

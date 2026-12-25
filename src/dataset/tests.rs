@@ -54,7 +54,6 @@ fn samples_are_counted_and_forgotten() {
     assert_eq!(counts(&data, ""), (2, 2, 4, 2.0));
     assert_eq!(counts(&data, "a"), (2, 0, 2, 1.0));
     assert_eq!(data.marked_totals().get(SampleType::Exclusive).samples, 2);
-    assert_eq!(data.mark_samples(), 2);
 
     let a = find(&data, "a");
     data.total_size = 100;
@@ -64,7 +63,7 @@ fn samples_are_counted_and_forgotten() {
     assert!(a == find(&data, "a") && data.is_marked(data.tree.root()));
     assert_eq!(counts(&data, ""), (0, 0, 0, 0.0));
     assert_eq!(counts(&data, "a"), (0, 0, 0, 0.0));
-    assert_eq!((data.group_count(), data.single_sample_groups, data.mark_samples()), (0, 0, 0));
+    assert_eq!((data.group_count(), data.single_sample_groups), (0, 0));
     assert_eq!(data.marked_totals(), Totals::default());
 
     assert!(sample(&mut data, "", &["a", "b"], 3, &[]));
@@ -130,8 +129,6 @@ struct Model {
     groups: Vec<ModelGroup>,
     /// What was marked or unmarked, in order.
     marks: Vec<(String, bool)>,
-    /// The samples since the last of these, each with the paths in its group at the time.
-    since_mark: Vec<(String, Vec<String>)>,
     /// Whether anything was deleted.
     has_deleted: bool,
 }
@@ -227,13 +224,11 @@ impl Model {
             .map(|group| group.samples.len())
             .sum();
         assert_eq!(totals.get(SampleType::Represented).samples, marked as u64, "{context}");
-        assert_eq!(data.mark_samples(), self.since_mark.len() as u64, "{context}");
         if data.expert {
-            let exclusive = self
-                .since_mark
-                .iter()
-                .filter(|(root, paths)| paths.iter().all(|path| self.is_marked(&format!("{root}{path}"))))
-                .count();
+            let is_marked = |group: &&ModelGroup| {
+                group.paths.iter().all(|path| self.is_marked(&format!("{}{path}", group.root)))
+            };
+            let exclusive: usize = self.groups.iter().filter(is_marked).map(|group| group.samples.len()).sum();
             assert_eq!(totals.get(SampleType::Exclusive).samples, exclusive as u64, "{context}");
         }
     }
@@ -287,7 +282,6 @@ fn run(seed: u32) -> [usize; 5] {
             number += 1;
             samples.push((number, 7, number));
             data_of_group.add(&SampleData::one(offset(number), 7));
-            model.since_mark.push((root.to_string(), sorted.clone()));
         }
         history += &format!("import {root:?} {paths:?} {representative} {}; ", samples.len());
         let node = data.tree.find_or_add_path(data.tree.root(), names(root));
@@ -318,7 +312,6 @@ fn run(seed: u32) -> [usize; 5] {
                 let paths: Vec<_> = paths.into_iter().map(str::to_string).collect();
                 let total = model.groups.iter().map(|group| group.samples.len()).sum::<usize>() as u64;
                 let sample = (number, 7, total + 1);
-                model.since_mark.push((root.to_string(), paths.clone()));
                 match model.groups.iter_mut().find(|group| group.root == root && group.paths == paths) {
                     Some(group) => group.samples.push(sample),
                     None => {
@@ -336,8 +329,6 @@ fn run(seed: u32) -> [usize; 5] {
                 while data.rebuild_progress().is_some() {
                     data.continue_rebuild(&rules);
                 }
-                let samples_of = |group: &ModelGroup| vec![(group.root.clone(), group.paths.clone()); group.samples.len()];
-                model.since_mark = model.groups.iter().flat_map(samples_of).collect();
                 for group in &mut model.groups {
                     group.representative = choose(&group.paths, &rules);
                 }
@@ -354,7 +345,6 @@ fn run(seed: u32) -> [usize; 5] {
                 history += &format!("with {} rules; ", rules.len());
                 data.evict(&deleted, rules);
                 model.has_deleted = true;
-                model.since_mark.clear();
 
                 let is_deleted = |file: &String| paths.iter().any(|path| is_below(file, path));
                 // If a deleted file appears again, it is another one
@@ -390,16 +380,13 @@ fn run(seed: u32) -> [usize; 5] {
                     let marked = pick(2) == 0;
                     history += &format!("mark {path:?} {marked}; ");
                     data.set_mark(node, marked);
-                    data.forget_marked();
                     model.marks.push((path, marked));
-                    model.since_mark.clear();
                 }
             }
             _ => {
                 history += "restart; ";
                 data.reset();
                 model.groups.clear();
-                model.since_mark.clear();
             }
         }
         let context = format!("seed {seed}: {history}");

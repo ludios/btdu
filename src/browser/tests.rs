@@ -353,6 +353,11 @@ n  │ Physical │ Logical
    │          │  • • •
  Samples: 5  Resolution: ~879.6 GB  Size metric: represented  Sharing…";
     assert_eq!(session.draw(70, 30), expected);
+
+    // Nothing else uses the data of 4 of the 5 samples
+    session.press("q Space Space Space");
+    let screen = session.draw(80, 24);
+    assert!(screen.starts_with(" ~2.945 TB (±1.294 TB) in 3 marked items"), "{screen}");
 }
 
 #[test]
@@ -494,10 +499,6 @@ fn files_are_deleted_once_the_user_agrees() {
     ] {
         assert!(screen.contains(&text), "{text}:\n{screen}");
     }
-    // No sample was taken since a mark changed, so nothing can be said about the marked items
-    session.data.main.forget_marked();
-    ask(&mut session, true);
-    assert!(!session.draw(150, 40).contains("This will free"));
     session.press("y");
     assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
 

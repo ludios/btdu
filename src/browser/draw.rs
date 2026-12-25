@@ -26,12 +26,10 @@ enum Subject {
     Marks,
 }
 
-/// The totals of a subject, and how many samples to compare them with.
-fn subject_totals(data: &Datasets, subject: Subject) -> (Totals, u64) {
-    let main = &data.main;
+fn subject_totals(data: &Datasets, subject: Subject) -> Totals {
     match subject {
-        Subject::Item(item) => (data.totals(item), main.samples_in_tree()),
-        Subject::Marks      => (main.marked_totals(), main.mark_samples()),
+        Subject::Item(item) => data.totals(item),
+        Subject::Marks      => data.main.marked_totals(),
     }
 }
 
@@ -183,7 +181,7 @@ impl Browser {
         let marked = marks.iter().filter(|(_, marked)| *marked).count();
         if marked > 0 {
             if main.expert {
-                let total = main.mark_samples() as f64;
+                let total = main.samples_in_tree() as f64;
                 if total == 0.0 {
                     wand.write(" ? in");
                 } else {
@@ -460,7 +458,8 @@ impl Browser {
             wand.write_markup(&format!("Error code: {number}\nError message: {message}\n\n"));
         }
 
-        let (totals, all_samples) = subject_totals(data, subject);
+        let totals = subject_totals(data, subject);
+        let all_samples = main.samples_in_tree();
         let represented = totals.get(SampleType::Represented);
         if main.expert {
             self.draw_metrics(data, wand, &totals, all_samples as f64, is_root);
@@ -575,10 +574,11 @@ impl Browser {
 
     /// Writes the rows of the items. `undiscovered` says how many more there are.
     fn draw_items(&self, data: &Datasets, wand: &mut Wand, undiscovered: Option<&str>) {
-        let (directory, all_samples) = match &self.place {
-            Place::Directory(path) => (data.find(path), data.main.samples_in_tree()),
-            Place::Marks { .. }    => (None, data.main.mark_samples()),
+        let directory = match &self.place {
+            Place::Directory(path) => data.find(path),
+            Place::Marks { .. }    => None,
         };
+        let all_samples = data.main.samples_in_tree();
         let directory_number = directory.map_or(0.0, |directory| self.number_of(data, directory).center);
         let shows_change = data.baseline.is_some() && matches!(self.sort_key, SortKey::Change | SortKey::Name);
         let numbers: Vec<_> = self.items.iter().map(|&item| self.number_of(data, item)).collect();
@@ -906,9 +906,9 @@ impl Browser {
             );
         }
         if let Some(subject) = subject.filter(|_| main.expert) {
-            let (totals, all_samples) = subject_totals(data, subject);
-            if all_samples > 0 {
-                let all_samples = all_samples as f64;
+            let totals = subject_totals(data, subject);
+            let all_samples = main.samples_in_tree() as f64;
+            if all_samples > 0.0 {
                 let estimate = Estimate::new(all_samples, totals.get(SampleType::Exclusive).samples as f64);
                 let size = |samples| human_size(samples * main.total_size as f64 / all_samples);
                 wand.write("This will free ~");

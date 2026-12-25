@@ -475,7 +475,6 @@ impl Browser {
             return false;
         };
         data.main.set_mark(node, !data.main.is_marked(node));
-        data.main.forget_marked();
         true
     }
 

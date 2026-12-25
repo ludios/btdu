@@ -335,7 +335,7 @@
 37  #  3 │ 1:34304619081 │ 41288508882                        ║
 38       │     • • •     │    • • •                           ║
 --- Space
- 0 {r} ? in 1 marked item                                                                                            [IMPORT]
+ 0 {r} ~2.956 GB (±1.894 GB) in 1 marked item                                                                        [IMPORT]
  6  ────────────┼──────────────────────┼────────              ║+  ~2.956 GB [?         ] /README.md
  7  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136                  ║{r}   ~33.56 GB [########??] /a-very-long-dire…hat-does-not-fi{}
 20 ═══{r} Selected: {br}a-very-long-directory-name-that-does-not…{r} {}═══╣
@@ -386,7 +386,7 @@
 37                                                            ║
 38                                                            ║
 --- Space
- 0 {r} ? in 2 marked items                                                                                           [IMPORT]
+ 0 {r} ~2.956 GB (±1.894 GB) in 2 marked items                                                                       [IMPORT]
  2              │         Size         │ Samples              ║+ ~  0.0   B [          ] /10
  3  ────────────┼──────────────────────┼────────              ║{r}   ~32.82 GB [########??] /node_modules                    {}
 20 ═══{r} Selected: {br}node_modules{r} {}════════════════════════════════╣
@@ -403,20 +403,20 @@
 37  # 84 │ 1:37406867301 │ 45643720180                        ║
 38 • • • • • • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • • • • • • •║
 --- *
- 0 {r} ? in 3 marked items                                                                                           [IMPORT]
+ 0 {r} ~35.43 GB (±4.150 GB) in 3 marked items                                                                       [IMPORT]
  2              │         Size         │ Samples              ║  ~  0.0   B [          ] /10
  3  ────────────┼──────────────────────┼────────              ║{r}+  ~32.82 GB [########??] /node_modules                    {}
  4  {b}Represented{} │ ~{b}33.56 GB{} ±4.243 GB  │  88                  ║+  ~1.463 GB [?         ]  😀.txt
 --- M
  1 ═══{r} Summary {}═══════════════════════════════════════════════╦═══{r} Marks {}══════════════════════════════════════════════════
- 2  Summary of all marked nodes:                              ║{r}+          ? /<SINGLE>/<DATA>/README.md                    {}
- 3                                                            ║+          ? /<SINGLE>/<DATA>/a-ver…es-not-fit/node_modules
- 4              │ Size │ Samples                              ║+          ? /<SINGLE>/<DATA>/a-ver…hat-does-not-fit/😀.txt
- 5  ────────────┼──────┼────────                              ║
- 6  {b}Represented{} │ -    │  94                                  ║
- 7  Distributed │ -    │  96.000                              ║
- 8  Exclusive   │ -    │   0                                  ║
- 9  Shared      │ -    │ 102                                  ║
+ 2  Summary of all marked nodes:                              ║{r}+  ~2.956 GB /<SINGLE>/<DATA>/README.md                    {}
+ 3                                                            ║+  ~32.82 GB /<SINGLE>/<DATA>/a-ver…es-not-fit/node_modules
+ 4              │         Size         │ Samples              ║+  ~1.463 GB /<SINGLE>/<DATA>/a-ver…hat-does-not-fit/😀.txt
+ 5  ────────────┼──────────────────────┼────────              ║
+ 6  {b}Represented{} │ ~{b}35.80 GB{} ±4.128 GB  │  94                  ║
+ 7  Distributed │ ~{b}36.55 GB{}            │  96.000              ║
+ 8  Exclusive   │ ~{b}35.43 GB{} ±4.150 GB  │  93                  ║
+ 9  Shared      │ ~{b}38.79 GB{}            │ 102                  ║
 10                                                            ║
 11  Average query duration: 0.7043745 seconds                 ║
 17  # 93 │ 1:11642904865 │ 42922201885                        ║

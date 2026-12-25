@@ -3,6 +3,7 @@
 //! All samples whose data the same paths use form a group. Groups are the truth. What the tree
 //! says about its items is computed from them, and can be computed again under other rules.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::iter;
@@ -159,10 +160,8 @@ pub struct Dataset<D> {
     /// How many groups have exactly one sample.
     single_sample_groups: usize,
 
-    /// Samples that belong only to marked files, of those that `mark_samples` counts.
-    marked_exclusive: SampleData,
-    /// How many samples were taken since a mark changed.
-    mark_samples: u64,
+    /// The samples of data that only marked files use, once that was asked for.
+    marked_exclusive: OnceCell<SampleData>,
     /// How many groups were linked again, while the tree is being computed again.
     rebuilt_groups: Option<usize>,
 }
@@ -197,8 +196,7 @@ impl<D> Dataset<D> {
             hasher: DefaultHashBuilder::default(),
             samples: 0,
             single_sample_groups: 0,
-            marked_exclusive: SampleData::default(),
-            mark_samples: 0,
+            marked_exclusive: OnceCell::new(),
             rebuilt_groups: None,
         }
     }
@@ -458,14 +456,18 @@ impl<D> Dataset<D> {
         self.tree.ancestors(node).find_map(|node| self.own_mark(node)) == Some(true)
     }
 
-    /// Counts samples of a linked group that were not counted since a mark changed.
+    /// Whether only marked files use the data of a linked group. Works only with --expert.
+    fn is_marked_exclusive(&self, group: &Group<D>) -> bool {
+        self.group_nodes[group.path_range()].iter().all(|node| self.is_marked(node.expect("the group is linked")))
+    }
+
+    /// Adds samples of a linked group to those of the marked items.
     fn count_marked(&mut self, id: GroupId<D>, data: &SampleData) {
-        self.mark_samples += data.samples;
-        if self.expert {
-            let nodes = &self.group_nodes[self.groups[id].path_range()];
-            if nodes.iter().all(|node| self.is_marked(node.expect("the group is linked"))) {
-                self.marked_exclusive.add(data);
+        if let Some(mut sum) = self.marked_exclusive.take() {
+            if self.is_marked_exclusive(&self.groups[id]) {
+                sum.add(data);
             }
+            self.marked_exclusive = sum.into();
         }
     }
 
@@ -583,7 +585,7 @@ impl<D> Dataset<D> {
         for totals in self.totals.iter_mut() {
             *totals = Totals::default();
         }
-        self.forget_marked();
+        self.marked_exclusive.take();
     }
 
     /// Starts to compute the tree again, because the rules have changed.
@@ -692,7 +694,7 @@ impl<D> Dataset<D> {
     pub fn evict(&mut self, deleted: &PathSet, rules: &[PathRule]) {
         assert!(self.rebuilt_groups.is_none(), "the tree is being computed again");
         assert!(!deleted.is_all(), "the root can't be deleted");
-        self.forget_marked();
+        self.marked_exclusive.take();
         // If a sample still refers to a deleted subvolume, its path isn't known
         self.subvolumes.retain(|_, subvolume| {
             !deleted.contains(&self.paths.names(self.paths.subvolumes[subvolume.path]))
@@ -748,9 +750,9 @@ impl<D> Dataset<D> {
 
     // Marks
 
-    /// Marks an item and everything below it, or removes their marks. The caller must also call
-    /// [`Self::forget_marked`].
+    /// Marks an item and everything below it, or removes their marks.
     pub fn set_mark(&mut self, node: TreeNodeId<D>, marked: bool) {
+        self.marked_exclusive.take();
         let mut below = vec![node];
         while let Some(node) = below.pop() {
             let data = self.tree.data_mut(node);
@@ -788,14 +790,22 @@ impl<D> Dataset<D> {
         marks
     }
 
-    /// Starts to count the exclusive samples of marked items from 0, because the marks changed.
-    pub fn forget_marked(&mut self) {
-        self.mark_samples = 0;
-        self.marked_exclusive = SampleData::default();
+    /// Counts the samples of data that only marked files use.
+    fn count_marked_exclusive(&self) -> SampleData {
+        let mut sum = SampleData::default();
+        let mut history = History::default();
+        let linked = self.rebuilt_groups.unwrap_or(self.groups.len());
+        for group in self.groups.iter().take(linked) {
+            if group.data.samples > 0 && self.is_marked_exclusive(group) {
+                sum.samples  += group.data.samples;
+                sum.duration += group.data.duration;
+                history.merge(&group.history());
+            }
+        }
+        SampleData { offsets: history.offsets, ..sum }
     }
 
-    /// The totals of all marked items together. The exclusive samples are only of those that
-    /// [`Self::mark_samples`] counts.
+    /// The totals of all marked items together.
     pub fn marked_totals(&self) -> Totals {
         // Without --expert, directories know only their represented samples
         let kinds: &[_] =
@@ -814,12 +824,9 @@ impl<D> Dataset<D> {
             sum.distributed_samples  += sign * totals.distributed_samples;
             sum.distributed_duration += sign * totals.distributed_duration;
         }
-        *sum.get_mut(SampleType::Exclusive) = self.marked_exclusive;
+        if self.expert {
+            *sum.get_mut(SampleType::Exclusive) = *self.marked_exclusive.get_or_init(|| self.count_marked_exclusive());
+        }
         sum
-    }
-
-    /// How many samples were taken since a mark changed.
-    pub fn mark_samples(&self) -> u64 {
-        self.mark_samples
     }
 }
