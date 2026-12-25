@@ -1,4 +1,5 @@
-{ lib, pkgs, btdu }:
+# `skippedTests` are the names of functions in test_script.py.
+{ lib, pkgs, btdu, skippedTests ? [ ] }:
 
 pkgs.testers.nixosTest {
   name = "btdu-integration";
@@ -21,5 +22,5 @@ pkgs.testers.nixosTest {
     };
   };
 
-  testScript = builtins.readFile ./test_script.py;
+  testScript = "SKIPPED_TESTS = ${builtins.toJSON skippedTests}\n\n" + builtins.readFile ./test_script.py;
 }

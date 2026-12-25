@@ -435,6 +435,12 @@
             inherit pkgs;
             btdu = btduDebug;
           };
+          rust-integration = import ./ci/tests/nixos-test.nix {
+            inherit (pkgs) lib;
+            inherit pkgs;
+            btdu = btduRust;
+            skippedTests = [ "test_deletion_from_import" ];
+          };
         };
       }
     ) // {

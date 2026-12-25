@@ -2019,6 +2019,9 @@ def execute_all_tests():
     ]
 
     for test_func in tests:
+        if test_func.__name__ in SKIPPED_TESTS:
+            continue
+
         # Clean up any previous test's filesystem
         cleanup_btrfs()
 
