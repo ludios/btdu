@@ -11,7 +11,7 @@ publish = false
 clap = { version = "4.6", features = ["derive"] }
 clap_mangen = "0.3"
 hashbrown = "0.17"
-nix = { version = "0.32", features = ["ioctl", "poll", "signal", "term"] }
+nix = { version = "0.32", features = ["ioctl", "poll", "resource", "signal", "term"] }
 rand_mt = "6"
 unicode-width = { version = "0.2", default-features = false }
 

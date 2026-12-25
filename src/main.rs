@@ -31,6 +31,8 @@ use std::io::{self, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
+use nix::sys::resource::{Resource, getrlimit, rlim_t, setrlimit};
+
 use comparison::Datasets;
 use dataset::Dataset;
 use options::{Export, ExportFormat, Options};
@@ -127,7 +129,22 @@ fn run(options: Options) -> Result<(), String> {
     Ok(())
 }
 
+/// Lets the stack grow to 100 MiB, for the functions that call themselves for each directory in a
+/// path. The usual 8 MiB are only enough for about 8000 directories.
+fn raise_stack_limit() -> nix::Result<()> {
+    // Linux keeps at least 128 MiB of addresses free for the stack
+    const STACK: rlim_t = 100 << 20;
+    let (soft, hard) = getrlimit(Resource::RLIMIT_STACK)?;
+    if soft < STACK {
+        setrlimit(Resource::RLIMIT_STACK, STACK.min(hard), hard)?;
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
+    if let Err(error) = raise_stack_limit() {
+        eprintln!("Warning: can't raise the limit of the stack: {error}");
+    }
     match run(Options::from_command_line()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
