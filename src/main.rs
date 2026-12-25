@@ -43,25 +43,28 @@ fn import<D>(path: &Path, expert: bool) -> Result<Dataset<D>, String> {
 }
 
 /// Writes results to a file, or to standard output if `path` is None.
+///
+/// `seen_as` is whether a JSON export says where else the data of each file is. The other formats
+/// don't have a place for that.
 fn export(data: &Datasets, format: ExportFormat, seen_as: bool, path: Option<&Path>) -> Result<(), String> {
-    fn write(data: &Datasets, format: ExportFormat, seen_as: bool, out: impl Write) -> Result<(), String> {
+    // Before the file is created, so that this error doesn't destroy an older export
+    let block_size = if format == ExportFormat::Du { text::du_block_size()? } else { 0 };
+    let write = |out: &mut dyn Write| {
         let mut out = BufWriter::with_capacity(1 << 16, out);
-        let result = match format {
-            ExportFormat::Json   => json::write(&data.main, seen_as, &mut out),
-            ExportFormat::Binary => binary::write(&data.main, &mut out),
-            ExportFormat::Du     => text::write_du(&data.main, text::du_block_size()?, &mut out),
-            ExportFormat::Human  => text::write_tree(data, &mut out),
-        };
-        result.and_then(|()| out.flush()).map_err(|error| error.to_string())
-    }
-    let Some(path) = path else {
-        return write(data, format, seen_as, io::stdout().lock())
-            .map_err(|error| format!("Can't write to standard output: {error}"));
+        match format {
+            ExportFormat::Json   => json::write(&data.main, seen_as, &mut out)?,
+            ExportFormat::Binary => binary::write(&data.main, &mut out)?,
+            ExportFormat::Du     => text::write_du(&data.main, block_size, &mut out)?,
+            ExportFormat::Human  => text::write_tree(data, &mut out)?,
+        }
+        out.flush()
     };
-    File::create(path)
-        .map_err(|error| error.to_string())
-        .and_then(|file| write(data, format, seen_as, file))
-        .map_err(|error| format!("Can't write '{}': {error}", path.display()))
+    if let Some(path) = path {
+        return File::create(path)
+            .and_then(|mut file| write(&mut file))
+            .map_err(|error| format!("Can't write '{}': {error}", path.display()));
+    }
+    write(&mut io::stdout().lock()).map_err(|error| format!("Can't write to standard output: {error}"))
 }
 
 /// Imports the file to compare with, and warns if comparing makes little sense.
