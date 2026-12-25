@@ -51,8 +51,8 @@ impl Stripes {
     /// How far the data that is `distance` bytes after the start of the chunk on this device is from
     /// the start of the chunk in the logical space. `chunk_flags` are those of the chunk.
     ///
-    /// Parity is computed from several stripes. One of them stands for it, which isn't always the
-    /// same.
+    /// Parity is computed from all data stripes of its row. One of them stands for it. It is another
+    /// one in other rows, and for the two parity stripes of RAID6, so that each file gets its share.
     fn logical_distance(&self, chunk_flags: u64, distance: u64) -> u64 {
         let &Stripes { length, devices, device } = self;
         let row = distance / length;
@@ -64,8 +64,11 @@ impl Stripes {
         } else if chunk_flags & (chunk_flags::RAID5 | chunk_flags::RAID6) != 0 {
             let data_stripes = devices - if chunk_flags & chunk_flags::RAID5 != 0 { 1 } else { 2 };
             // Each row starts one device later than the one before. The parity comes after the data
-            let column = (device + devices - row % devices) % devices;
-            row * data_stripes + if column < data_stripes { column } else { row / devices % data_stripes }
+            let mut column = (device + devices - row % devices) % devices;
+            if column >= data_stripes {
+                column = (row / devices + column) % data_stripes;
+            }
+            row * data_stripes + column
         } else {
             row
         };
@@ -431,7 +434,7 @@ mod tests {
         check(chunk_flags::RAID10, &[&[0, 0, 1, 1], &[2, 2, 3, 3]]);
         // The parity of the first three rows counts for the first stripe of each row, and so on
         check(chunk_flags::RAID5,  &[&[0, 1, 0], &[2, 2, 3], &[5, 4, 4], &[6, 7, 7], &[9, 8, 9]]);
-        check(chunk_flags::RAID6,  &[&[0, 1, 0, 0], &[2, 2, 3, 2], &[4, 4, 4, 5], &[7, 6, 6, 6], &[8, 9, 9, 9]]);
+        check(chunk_flags::RAID6,  &[&[0, 1, 0, 1], &[3, 2, 3, 2], &[4, 5, 4, 5], &[7, 6, 7, 6], &[8, 9, 9, 8]]);
     }
 
     #[test]
