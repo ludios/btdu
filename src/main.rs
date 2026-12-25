@@ -179,6 +179,7 @@ fn run(options: Options) -> Result<(), String> {
         max_time: options.max_time,
         min_resolution: options.min_resolution,
         is_auto_mounted,
+        waits_for_workers: options.wait_for_subprocesses,
     });
     if !options.import {
         sampler.start(&mut data)?;
@@ -207,9 +208,6 @@ fn run(options: Options) -> Result<(), String> {
     }
     if options.du {
         export(&data, ExportFormat::Du, false, None)?;
-    }
-    if options.wait_for_subprocesses {
-        sampler.stop_and_wait().map_err(|error| format!("Can't wait for the sampling processes: {error}"))?;
     }
     Ok(())
 }

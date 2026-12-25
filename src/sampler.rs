@@ -229,6 +229,8 @@ pub struct Settings {
     pub min_resolution: Option<Resolution>,
     /// See [`Live::is_auto_mounted`].
     pub is_auto_mounted: bool,
+    /// Whether dropping the sampler waits until all workers have ended.
+    pub waits_for_workers: bool,
 }
 
 /// Takes the samples of a dataset. Dropping this kills the workers.
@@ -321,15 +323,6 @@ impl Sampler {
         }
     }
 
-    /// Kills the workers, and waits until they have ended.
-    pub fn stop_and_wait(&mut self) -> io::Result<()> {
-        self.stop();
-        for mut process in self.killed.drain(..) {
-            process.wait()?;
-        }
-        Ok(())
-    }
-
     /// How long ago the sampling started.
     pub fn elapsed(&self) -> Duration {
         self.start.elapsed()
@@ -389,6 +382,12 @@ impl Sampler {
 impl Drop for Sampler {
     fn drop(&mut self) {
         self.stop();
+        if self.settings.waits_for_workers {
+            for process in &mut self.killed {
+                // This can't fail, because nothing else waits for them
+                let _ = process.wait();
+            }
+        }
     }
 }
 
@@ -523,7 +522,15 @@ mod tests {
     }
 
     fn no_limits() -> Settings {
-        Settings { seeds: vec![], random: Random::new(0), max_samples: None, max_time: None, min_resolution: None, is_auto_mounted: false }
+        Settings {
+            seeds: vec![],
+            random: Random::new(0),
+            max_samples: None,
+            max_time: None,
+            min_resolution: None,
+            is_auto_mounted: false,
+            waits_for_workers: false,
+        }
     }
 
     /// Receives until there are `count` samples, or a worker fails.
