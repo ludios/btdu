@@ -1,6 +1,7 @@
 //! Explains what special items are. The texts have markup for `Wand::write_markup`.
 
 use crate::btrfs::error_name;
+use crate::worker::COVERED;
 
 /// What the explanations of ENOENT from BTRFS_IOC_INO_PATHS have in common.
 ///
@@ -26,6 +27,11 @@ pub fn explain(names: &[&[u8]], is_open: bool) -> Option<String> {
     let text = match (above, *name) {
         ([.., b"\0ERROR"], b"Unresolvable root") => {
             "btdu failed to resolve this tree number to an absolute path."
+        }
+        ([.., b"\0ERROR"], name) if name == COVERED.as_bytes() => {
+            "The path of this subvolume leads to another filesystem or subvolume, which is mounted there. \
+             So btdu can't look up its files.\n\n\
+             To see them, mount the top-level subvolume a second time, at another path, and run btdu there."
         }
         ([.., b"\0ERROR"], b"logical ino") => {
             "An error occurred while trying to look up which inodes use a particular logical offset.\n\n\
@@ -193,6 +199,7 @@ mod tests {
     fn explanations_depend_on_what_is_above() {
         let starts = |names: &[&[u8]], start: &str| explain(names, true).is_some_and(|text| text.starts_with(start));
         assert!(starts(&[b"\0ERROR", b"open"], "btdu failed to open"));
+        assert!(starts(&[b"home", b"\0ERROR", COVERED.as_bytes()], "The path of this subvolume leads to another"));
         assert!(starts(&[b"\0UNREACHABLE", b"\0ERROR", b"ino paths", b"ENOENT"], "This node represents samples in files"));
         assert!(starts(&[b"\0TREE_123"], "This node holds samples with inodes contained in the tree #*123*"));
         assert_eq!(explain(&[], true), None);

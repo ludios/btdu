@@ -1957,6 +1957,27 @@ def test_many_hard_links():
     assert set(node["seenAs"]) == {f"/subvolume/{path}" for path in expected}
 
 
+def test_covered_subvolume():
+    """btdu must not look for the files of a subvolume in another one that is mounted over it."""
+    setup_btrfs_basic()
+    machine.succeed("mkfs.btrfs -f /dev/vdc", "mkdir -p /mnt/btrfs2", "mount -t btrfs /dev/vdc /mnt/btrfs2")
+    # The first two have the same id
+    for path in ("btrfs/covered", "btrfs2/elsewhere", "btrfs/other"):
+        machine.succeed(f"btrfs subvolume create /mnt/{path}",
+                        f"dd if=/dev/urandom of=/mnt/{path}/wrong bs=1M count=20")
+    machine.succeed("mv /mnt/btrfs/covered/wrong /mnt/btrfs/covered/right", "sync")
+    for source in ("-o subvol=other /dev/vdb", "-o subvol=elsewhere /dev/vdc"):
+        machine.succeed(f"mount -t btrfs {source} /mnt/btrfs/covered", "test -e /mnt/btrfs/covered/wrong")
+        run_btdu("--headless --export=/tmp/covered.json --max-samples=1000 /mnt/btrfs")
+        machine.succeed("umount /mnt/btrfs/covered")
+        data = get_node(verify_json_export("/tmp/covered.json")["root"], [SINGLE, DATA])
+        assert get_node(data, ["other", "wrong"]) is not None
+        names = [child["name"] for child in get_node(data, ["covered"])["children"]]
+        assert names == ["\x00ERROR"], f"wrong files with {source}: {names}"
+        assert get_node(data, ["covered", "\x00ERROR", "Something is mounted over the subvolume"]) is not None
+    machine.succeed("umount /mnt/btrfs2")
+
+
 def test_lexicographic_path_selection():
     """Test lexicographic ordering for same-length paths."""
     setup_btrfs_basic()
@@ -2127,6 +2148,7 @@ def execute_all_tests():
         test_exclusive_size_clones,
         test_shared_size_reflinks,
         test_many_hard_links,
+        test_covered_subvolume,
         test_lexicographic_path_selection,
         test_seenas_for_nonrepresentative_paths,
     ]
