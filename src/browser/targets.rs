@@ -88,7 +88,7 @@ pub fn marked_targets(data: &Dataset<Main>) -> Result<Vec<Target>, Vec<u8>> {
     Ok(targets)
 }
 
-/// How many samples are of data that nothing uses any more once the targets are deleted.
+/// How many samples are of data that no file in `data` uses any more once the targets are deleted.
 pub fn count_freed(data: &Dataset<Main>, targets: &[Target]) -> u64 {
     // The deepest of these around a path decides about it
     let mut decisions = HashMap::new();

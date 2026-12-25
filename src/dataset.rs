@@ -202,7 +202,7 @@ impl<D> Dataset<D> {
     }
 
     /// Where other programs find a file. `path` leads to it from the root of the filesystem: a slash
-    /// before each name.
+    /// before each name. The result is relative if the user gave btdu a relative path to sample.
     pub fn absolute_path(&self, path: &[u8]) -> Vec<u8> {
         if path.is_empty() {
             return self.fs_path.clone();

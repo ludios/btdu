@@ -41,9 +41,9 @@ struct Zone {
 struct Stripes {
     /// How many bytes a stripe has.
     length: u64,
-    /// How many devices the chunk is on.
+    /// In how many places the chunk is. Each is on another device, except for DUP.
     devices: u64,
-    /// Which of them this is, starting with 0.
+    /// Which of these places this is, starting with 0.
     device: u64,
 }
 
@@ -344,8 +344,8 @@ fn send_samples(fs_path: &Path, physical: bool, seed: u32, input: &mut File, out
     }
 }
 
-/// Finds out whether a worker can sample the filesystem that contains `fs`, and returns the reason if
-/// not. `physical` is as for [`run`].
+/// Finds out whether a worker can read which chunks the filesystem that contains `fs` has, and returns
+/// the reason if not. `physical` is as for [`run`].
 pub fn check(fs: &File, physical: bool) -> Result<(), String> {
     zones(fs, physical).map(drop).map_err(|failure| failure.to_string())
 }

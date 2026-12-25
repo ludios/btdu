@@ -128,26 +128,26 @@
  3  the {b}DATA block group{}, which mostly    ║   ~1.090 GB [?         ] /<TREE_300>
  4  contains file data.                   ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
 12 ═══{r} Selected: {br}<UNREACHABLE>{r} {}═══════════╣
-13  This node represents sample points in ║
-14  parts of extents which are not used by║
-15  any files.                            ║
-16  Despite not being directly used, these║
-17  blocks are kept (and cannot be reused)║
-18  because another part of the extent    ║
-19  they belong to is actually used by    ║
-20  files.                                ║
-21                                        ║
+13  This node represents samples in blocks║
+14  which no file uses.                   ║
+15  btrfs keeps these blocks, and cannot  ║
+16  use them for something else, because  ║
+17  files use other blocks of the same    ║
+18  extent.                               ║
+19                                        ║
+20  This can happen if a large file is    ║
+21  written in one go, and then later one ║
 --- Enter
  1 ═══{r} Viewing: {br}<UNREACHABLE>{r} {}════════════╦═══{r} {br}/<SINGLE>/<DATA>/<UNREACHABLE>{r} {}═════
- 2  This node represents sample points in ║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
- 3  parts of extents which are not used by║{d}                          [and possibl…{}
- 4  any files.                            ║
- 5  Despite not being directly used, these║
- 6  blocks are kept (and cannot be reused)║
- 7  because another part of the extent    ║
- 8  they belong to is actually used by    ║
- 9  files.                                ║
-10                                        ║
+ 2  This node represents samples in blocks║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
+ 3  which no file uses.                   ║{d}                          [and possibl…{}
+ 4  btrfs keeps these blocks, and cannot  ║
+ 5  use them for something else, because  ║
+ 6  files use other blocks of the same    ║
+ 7  extent.                               ║
+ 8                                        ║
+ 9  This can happen if a large file is    ║
+10  written in one go, and then later one ║
 12 ═══{r} Selected: {br}a-very-long-director…{r} {}═══╣
 13  Represented size: ~{b}1.090 GB{} ±1.022 GB ║
 14  (1 sample)                            ║
@@ -202,15 +202,15 @@
 22 
 --- Left
  1 ═══{r} Viewing: {br}<UNREACHABLE>{r} {}════════════╦═══{r} {br}/<SINGLE>/<DATA>/<UNREACHABLE>{r} {}═════
- 2  This node represents sample points in ║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
- 3  parts of extents which are not used by║{d}                          [and possibl…{}
- 4  any files.                            ║
- 5  Despite not being directly used, these║
- 6  blocks are kept (and cannot be reused)║
- 7  because another part of the extent    ║
- 8  they belong to is actually used by    ║
- 9  files.                                ║
-10                                        ║
+ 2  This node represents samples in blocks║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
+ 3  which no file uses.                   ║{d}                          [and possibl…{}
+ 4  btrfs keeps these blocks, and cannot  ║
+ 5  use them for something else, because  ║
+ 6  files use other blocks of the same    ║
+ 7  extent.                               ║
+ 8                                        ║
+ 9  This can happen if a large file is    ║
+10  written in one go, and then later one ║
 11 • • •  more - press {r}[{br}i{r}]{} to view • • • •║
 12 ═══{r} Selected: {br}a-very-long-director…{r} {}═══╣
 13  Represented size: ~{b}1.090 GB{} ±1.022 GB ║
@@ -235,15 +235,15 @@
  9  Full path: /mnt/btdu test             ║   ~2.210 GB [?         ] /� subvolume
 10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
 12 ═══{r} Selected: {br}<UNREACHABLE>{r} {}═══════════╣
-13  This node represents sample points in ║
-14  parts of extents which are not used by║
-15  any files.                            ║
-16  Despite not being directly used, these║
-17  blocks are kept (and cannot be reused)║
-18  because another part of the extent    ║
-19  they belong to is actually used by    ║
-20  files.                                ║
-21                                        ║
+13  This node represents samples in blocks║
+14  which no file uses.                   ║
+15  btrfs keeps these blocks, and cannot  ║
+16  use them for something else, because  ║
+17  files use other blocks of the same    ║
+18  extent.                               ║
+19                                        ║
+20  This can happen if a large file is    ║
+21  written in one go, and then later one ║
 --- n
  2  This node holds samples from chunks in║   ~2.210 GB [?         ] /� subvolume
  3  the {b}DATA block group{}, which mostly    ║   ~2.956 GB [?         ] /lib
@@ -253,8 +253,8 @@
  7  (136 samples)                         ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
  8                                        ║   ~1.090 GB [?         ] /<TREE_300>
  9  Full path: /mnt/btdu test             ║   ~2.583 GB [?         ] /<ERROR>
-20  files.                                ║       ╭──────────────────────────────╮
-21                                        ║       │ Sorting by name (descending) │
+20  This can happen if a large file is    ║       ╭──────────────────────────────╮
+21  written in one go, and then later one ║       │ Sorting by name (descending) │
 22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║       ╰──────────────────────────────╯
 --- n
  2  This node holds samples from chunks in║   ~2.583 GB [?         ] /<ERROR>
@@ -265,8 +265,8 @@
  7  (136 samples)                         ║   ~33.56 GB [########??] /a-very…ot-fi
  8                                        ║   ~2.956 GB [?         ] /lib
  9  Full path: /mnt/btdu test             ║   ~2.210 GB [?         ] /� subvolume
-20  files.                                ║        ╭─────────────────────────────╮
-21                                        ║        │ Sorting by name (ascending) │
+20  This can happen if a large file is    ║        ╭─────────────────────────────╮
+21  written in one go, and then later one ║        │ Sorting by name (ascending) │
 22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║        ╰─────────────────────────────╯
 --- s
  2  This node holds samples from chunks in║   ~33.56 GB [########??] /a-very…ot-fi
@@ -277,8 +277,8 @@
  7  (136 samples)                         ║   ~2.210 GB [?         ] /� subvolume
  8                                        ║   ~1.090 GB [?         ] /<TREE_300>
  9  Full path: /mnt/btdu test             ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
-20  files.                                ║       ╭──────────────────────────────╮
-21                                        ║       │ Sorting by size (descending) │
+20  This can happen if a large file is    ║       ╭──────────────────────────────╮
+21  written in one go, and then later one ║       │ Sorting by size (descending) │
 22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║       ╰──────────────────────────────╯
 --- T
  2  This node holds samples from chunks in║     897.4ms [##########] /<TREE_300>
@@ -289,10 +289,10 @@
  7  (136 samples)                         ║     458.6ms [#####     ] /lib
  8                                        ║     450.7ms [#####     ] /� subvolume
  9  Full path: /mnt/btdu test             ║     248.0ms [###       ] /.git s…lume
-21                                        ║       │ Sorting by time (descending) │
+21  written in one go, and then later one ║       │ Sorting by time (descending) │
 --- t
-20  files.                                ║   ╭──────────────────────────────────╮
-21                                        ║   │ Sorting directories before files │
+20  This can happen if a large file is    ║   ╭──────────────────────────────────╮
+21  written in one go, and then later one ║   │ Sorting directories before files │
 22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║   ╰──────────────────────────────────╯
 --- g
  2  This node holds samples from chunks in║     897.4ms [149.1%] /<TREE_300>
@@ -304,8 +304,8 @@
  8                                        ║     450.7ms [ 74.9%] /� subvolume 1
  9  Full path: /mnt/btdu test             ║     248.0ms [ 41.2%] /.git subvolume 0
 10  Average query duration: 0.6017804     ║{d}                      [and likely more…{}
-20  files.                                ║                 ╭────────────────────╮
-21                                        ║                 │ Showing percentage │
+20  This can happen if a large file is    ║                 ╭────────────────────╮
+21  written in one go, and then later one ║                 │ Showing percentage │
 22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║                 ╰────────────────────╯
 --- g
  2  This node holds samples from chunks in║     897.4ms [149.1% ##########] /<T…00
@@ -317,8 +317,8 @@
  8                                        ║     450.7ms [ 74.9% #####     ] /� …e
  9  Full path: /mnt/btdu test             ║     248.0ms [ 41.2% ###       ] /.g…e
 10  Average query duration: 0.6017804     ║{d}                                 [and …{}
-20  files.                                ║                       ╭──────────────╮
-21                                        ║                       │ Showing both │
+20  This can happen if a large file is    ║                       ╭──────────────╮
+21  written in one go, and then later one ║                       │ Showing both │
 22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║                       ╰──────────────╯
 --- g
  2  This node holds samples from chunks in║     897.4ms /<TREE_300>
@@ -330,7 +330,7 @@
  8                                        ║     450.7ms /� subvolume 1
  9  Full path: /mnt/btdu test             ║     248.0ms /.git subvolume 0
 10  Average query duration: 0.6017804     ║{d}             [and likely more items]   {}
-21                                        ║                       │ Showing none │
+21  written in one go, and then later one ║                       │ Showing none │
 --- g
  2  This node holds samples from chunks in║     897.4ms [##########] /<TREE_300>
  3  the {b}DATA block group{}, which mostly    ║{r}     781.7ms [######### ] /<UNREACHABLE{}
@@ -341,8 +341,8 @@
  8                                        ║     450.7ms [#####     ] /� subvolume
  9  Full path: /mnt/btdu test             ║     248.0ms [###       ] /.git s…lume
 10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
-20  files.                                ║                      ╭───────────────╮
-21                                        ║                      │ Showing graph │
+20  This can happen if a large file is    ║                      ╭───────────────╮
+21  written in one go, and then later one ║                      │ Showing graph │
 22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║                      ╰───────────────╯
 --- Tab
  1 ═══{r} {br}/<SINGLE>/<DATA>{r} {}═══════════════════════════════════════════════════════════

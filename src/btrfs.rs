@@ -226,6 +226,13 @@ impl ListBuffer {
         self.words.as_mut_ptr() as u64
     }
 
+    /// How many items of the list are there, and how many the kernel left out.
+    fn lengths(&self) -> [u32; 2] {
+        let bytes = self.words[1].to_ne_bytes();
+        let (lengths, _) = bytes.as_chunks();
+        [lengths[0], lengths[1]].map(u32::from_ne_bytes)
+    }
+
     fn list(&self) -> &[u64] {
         &self.words[Self::HEADER_WORDS..][..self.lengths()[0] as usize]
     }
@@ -233,13 +240,6 @@ impl ListBuffer {
     /// Whether the kernel left out a part of the list.
     fn is_incomplete(&self) -> bool {
         self.lengths()[1] > 0
-    }
-
-    /// How many items of the list are there, and how many the kernel left out.
-    fn lengths(&self) -> [u32; 2] {
-        let bytes = self.words[1].to_ne_bytes();
-        let (lengths, _) = bytes.as_chunks();
-        [lengths[0], lengths[1]].map(u32::from_ne_bytes)
     }
 
     /// The string that starts `position` bytes after the header, and ends with a zero byte.

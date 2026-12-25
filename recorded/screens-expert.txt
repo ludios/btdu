@@ -225,22 +225,23 @@
  3  {b}group{}, which mostly contains file data.                   ║   ~1.090 GB [?         ] /<TREE_300>
  4                                                            ║{r}   ~1.090 GB [?         ] /<UNREACHABLE>                   {}
 20 ═══{r} Selected: {br}<UNREACHABLE>{r} {}═══════════════════════════════╣
-21  This node represents sample points in parts of extents    ║
-22  which are not used by any files.                          ║
-23  Despite not being directly used, these blocks are kept    ║
-24  (and cannot be reused) because another part of the extent ║
-25  they belong to is actually used by files.                 ║
-26                                                            ║
-27  This can happen if a large file is written in one go, and ║
-28  then later one block is overwritten - btrfs may keep the  ║
-29  old extent which still contains the old copy of the       ║
-30  overwritten block.                                        ║
-32  Children of this node indicate the path of files using the║
-33  extent containing the unreachable samples, or why btdu    ║
-34  could not find it. Rewriting these files (e.g. with "cp   ║
-35  --reflink=never") will create new extents without         ║
-36  unreachable blocks; defragmentation may also reduce the   ║
-37  amount of such unreachable blocks.                        ║
+21  This node represents samples in blocks which no file uses.║
+22  btrfs keeps these blocks, and cannot use them for         ║
+23  something else, because files use other blocks of the same║
+24  extent.                                                   ║
+25                                                            ║
+26  This can happen if a large file is written in one go, and ║
+27  then later one block is overwritten - btrfs may keep the  ║
+28  old extent which still contains the old copy of the       ║
+29  overwritten block.                                        ║
+30                                                            ║
+31  Children of this node are the files that use other blocks ║
+32  of these extents, or say why btdu could not find the paths║
+33  of these files. Rewriting these files (e.g. with "cp      ║
+34  --reflink=never") will create new extents without         ║
+35  unreachable blocks; defragmentation may also reduce the   ║
+36  amount of such unreachable blocks.                        ║
+37                                                            ║
 38 • • • • • • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • • • • • • •║
 --- m
  5              │         Size         │ Samples              ║   ~9.301 GB [##?       ] /.git subvolume 0
@@ -252,8 +253,8 @@
 17   n   │   Physical    │   Logical                          ║
 18  ─────┼───────────────┼────────────                        ║
 19 • • • • • • • •  more - press {r}[{br}i{r}]{} to view • • • • • • • • •║
-36  unreachable blocks; defragmentation may also reduce the   ║                                 ╭────────────────────────╮
-37  amount of such unreachable blocks.                        ║                                 │ Showing exclusive size │
+36  amount of such unreachable blocks.                        ║                                 ╭────────────────────────╮
+37                                                            ║                                 │ Showing exclusive size │
 38 • • • • • • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • • • • • • •║                                 ╰────────────────────────╯
 39 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  Size metric: {br}exclusive{r}  Sharing groups: {br}27{r}  Coverage: ~{br}88.6%{r}
 --- Down
@@ -269,7 +270,6 @@
 27                                                            ║
 28  Full path: /mnt/btdu test/.git subvolume 0                ║
 29  Average query duration: 0.2479638 seconds                 ║
-30                                                            ║
 31  Latest offsets ({b}exclusive{} samples):                       ║
 32                                                            ║
 33   n   │   Physical    │   Logical                          ║

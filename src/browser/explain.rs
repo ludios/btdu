@@ -113,12 +113,12 @@ fn explain_special(name: &str, is_open: bool) -> Option<String> {
              to look up filesystem paths for the given inode, but did not actually return any paths."
         }
         "UNREACHABLE" => {
-            "This node represents sample points in parts of extents which are not used by any files.\n\
-             Despite not being directly used, these blocks are kept (and cannot be reused) because another part of the extent they belong to is actually used by files.\n\n\
+            "This node represents samples in blocks which no file uses.\n\
+             btrfs keeps these blocks, and cannot use them for something else, because files use other blocks of the same extent.\n\n\
              This can happen if a large file is written in one go, and then later one block is overwritten - \
              btrfs may keep the old extent which still contains the old copy of the overwritten block.\n\n\
-             Children of this node indicate the path of files using the extent containing the unreachable samples, \
-             or why btdu could not find it. \
+             Children of this node are the files that use other blocks of these extents, \
+             or say why btdu could not find the paths of these files. \
              Rewriting these files (e.g. with \"cp --reflink=never\") will create new extents without unreachable blocks; \
              defragmentation may also reduce the amount of such unreachable blocks.\n\n\
              More precisely, this node represents samples for which BTRFS_IOC_LOGICAL_INO returned zero results, \
