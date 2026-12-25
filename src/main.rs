@@ -189,16 +189,15 @@ fn run(options: Options) -> Result<(), String> {
 
     if !options.headless {
         interface::run(&mut data, &mut sampler, &signals, rules, &options).map_err(|error| error.to_string())?;
-    } else {
-        if !options.import {
-            sample(&mut data, &mut sampler, &signals, &rules)?;
-        }
-        if !options.du && export_options.is_none() {
-            export(&data, ExportFormat::Human, false, None)?;
-        }
+    } else if !options.import {
+        sample(&mut data, &mut sampler, &signals, &rules)?;
     }
     sampler.stop();
+    // From here on, Ctrl+C ends btdu at once
     drop(signals);
+    if options.headless && !options.du && export_options.is_none() {
+        export(&data, ExportFormat::Human, false, None)?;
+    }
     if let Some(Export { path, format }) = export_options {
         eprintln!("Exporting results...");
         export(&data, format, options.export_seen_as, path.as_deref())?;
