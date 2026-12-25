@@ -216,21 +216,25 @@ fn run(options: Options) -> Result<(), String> {
     Ok(())
 }
 
-/// Lets the stack grow to 100 MiB, for the functions that call themselves for each directory in a
-/// path. The usual 8 MiB are only enough for about 8000 directories.
-fn raise_stack_limit() -> nix::Result<()> {
-    // Linux keeps at least 128 MiB of addresses free for the stack
+/// Raises the limits that directories inside each other can reach.
+fn raise_limits() -> nix::Result<()> {
+    // For the functions that call themselves for each directory in a path. The usual 8 MiB are only
+    // enough for about 8000 directories. Linux keeps at least 128 MiB of addresses free for this
     const STACK: rlim_t = 100 << 20;
-    let (soft, hard) = getrlimit(Resource::RLIMIT_STACK)?;
-    if soft < STACK {
-        setrlimit(Resource::RLIMIT_STACK, STACK.min(hard), hard)?;
+    // Deleting has a file open for each directory in a path. The usual limit is 1024
+    const FILES: rlim_t = 1 << 17;
+    for (resource, limit) in [(Resource::RLIMIT_STACK, STACK), (Resource::RLIMIT_NOFILE, FILES)] {
+        let (soft, hard) = getrlimit(resource)?;
+        if soft < limit {
+            setrlimit(resource, limit.min(hard), hard)?;
+        }
     }
     Ok(())
 }
 
 fn main() -> ExitCode {
-    if let Err(error) = raise_stack_limit() {
-        eprintln!("Warning: can't raise the limit of the stack: {error}");
+    if let Err(error) = raise_limits() {
+        eprintln!("Warning: can't raise the limits of the process: {error}");
     }
     match run(Options::from_command_line()) {
         Ok(()) => ExitCode::SUCCESS,
