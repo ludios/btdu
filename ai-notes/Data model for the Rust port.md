@@ -24,6 +24,7 @@ Rules:
 - `push` checks that position + 1 fits in a `u32`, and otherwise stops the program with "too many ...".
 - Offsets into `Vec`s that hold runs of items (the paths of all groups, the bytes of long names) are `usize`, because 2^32 paths are only 34 GB.
 - Only the arena module converts between ids and integers. If a growing `Vec` ever costs too much memory, store fixed chunks inside `Arena`; callers don't change.
+- **A hash index finds a node by its parent and name**, and a node stores its last child instead of its first; the children form a ring. In D, adding a file walks through its whole directory. For an export of aclank's root filesystem with 1.4 million samples, that took 96% of the time of an import: 22 s in D, 16 s in Rust before the index, 0.3 s with it.
 - **Names** take 24 bytes with an alignment of 1: a length byte, then up to 23 bytes inline, or the offset and length of a longer name, packed as bytes. With an aligned `usize` inside, `SubPath` would grow to 40 bytes.
 
 | | D | Rust |

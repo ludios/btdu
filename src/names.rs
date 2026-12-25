@@ -1,7 +1,10 @@
 //! Trees of names, such as directories with the files in them.
 
 use std::cmp::Ordering;
+use std::hash::BuildHasher;
 use std::iter;
+
+use hashbrown::{DefaultHashBuilder, HashTable};
 
 use crate::arena::{Arena, Id};
 
@@ -32,6 +35,17 @@ struct Name {
 
 impl Name {
     const LONG: u8 = u8::MAX;
+
+    /// The bytes of the name. `long_names` are those of the tree that the node belongs to.
+    fn get<'a>(&'a self, long_names: &'a [u8]) -> &'a [u8] {
+        if self.length != Name::LONG {
+            return &self.bytes[..usize::from(self.length)];
+        }
+        let position = |at: usize| {
+            u64::from_le_bytes(self.bytes[at..at + 8].try_into().expect("a u64 has 8 bytes")) as usize
+        };
+        &long_names[position(0)..position(8)]
+    }
 }
 
 pub type NodeId<D, T> = Id<D, Node<D, T>>;
@@ -39,7 +53,8 @@ pub type NodeId<D, T> = Id<D, Node<D, T>>;
 /// An entry in a [`NameTree`], with whatever else the tree is for in `data`.
 pub struct Node<D, T> {
     parent:       Option<NodeId<D, T>>,
-    first_child:  Option<NodeId<D, T>>,
+    last_child:   Option<NodeId<D, T>>,
+    /// The next node in the same directory. After the last one comes the first one.
     next_sibling: Option<NodeId<D, T>>,
     name: Name,
     pub data: T,
@@ -53,6 +68,9 @@ pub struct NameTree<D, T> {
     nodes: Arena<D, Node<D, T>>,
     long_names: Vec<u8>,
     root: NodeId<D, T>,
+    /// Finds nodes by their parent and name, because a directory can contain very many.
+    index: HashTable<NodeId<D, T>>,
+    hasher: DefaultHashBuilder,
 }
 
 impl<D, T> NameTree<D, T> {
@@ -60,8 +78,8 @@ impl<D, T> NameTree<D, T> {
     pub fn new(root: T) -> NameTree<D, T> {
         let mut nodes = Arena::new();
         let name = Name { length: 0, bytes: [0; INLINE] };
-        let root = nodes.push(Node { parent: None, first_child: None, next_sibling: None, name, data: root });
-        NameTree { nodes, long_names: Vec::new(), root }
+        let root = nodes.push(Node { parent: None, last_child: None, next_sibling: None, name, data: root });
+        NameTree { nodes, long_names: Vec::new(), root, index: HashTable::new(), hasher: DefaultHashBuilder::default() }
     }
 
     pub fn root(&self) -> NodeId<D, T> {
@@ -87,14 +105,7 @@ impl<D, T> NameTree<D, T> {
     }
 
     pub fn name(&self, node: NodeId<D, T>) -> &[u8] {
-        let name = &self.nodes[node].name;
-        if name.length != Name::LONG {
-            return &name.bytes[..usize::from(name.length)];
-        }
-        let position = |at: usize| {
-            u64::from_le_bytes(name.bytes[at..at + 8].try_into().expect("a u64 has 8 bytes")) as usize
-        };
-        &self.long_names[position(0)..position(8)]
+        self.nodes[node].name.get(&self.long_names)
     }
 
     pub fn parent(&self, node: NodeId<D, T>) -> Option<NodeId<D, T>> {
@@ -103,7 +114,11 @@ impl<D, T> NameTree<D, T> {
 
     /// The nodes in a directory, in the order in which they were added.
     pub fn children(&self, node: NodeId<D, T>) -> impl Iterator<Item = NodeId<D, T>> {
-        iter::successors(self.nodes[node].first_child, |&child| self.nodes[child].next_sibling)
+        let last = self.nodes[node].last_child;
+        let first = last.and_then(|last| self.nodes[last].next_sibling);
+        iter::successors(first, move |&child| {
+            if Some(child) == last { None } else { self.nodes[child].next_sibling }
+        })
     }
 
     /// The node, its parent, and so on up to the root.
@@ -120,7 +135,13 @@ impl<D, T> NameTree<D, T> {
     }
 
     pub fn find(&self, parent: NodeId<D, T>, name: &[u8]) -> Option<NodeId<D, T>> {
-        self.children(parent).find(|&child| self.name(child) == name)
+        let is_same = |&node: &NodeId<D, T>| self.nodes[node].parent == Some(parent) && self.name(node) == name;
+        self.index.find(self.hash(parent, name), is_same).copied()
+    }
+
+    /// The hash of a node in `index`.
+    fn hash(&self, parent: NodeId<D, T>, name: &[u8]) -> u64 {
+        self.hasher.hash_one((Some(parent), name))
     }
 
     /// Makes a node that knows its parent, but that the parent's children don't include.
@@ -137,7 +158,7 @@ impl<D, T> NameTree<D, T> {
             bytes[8..16].copy_from_slice(&(self.long_names.len() as u64).to_le_bytes());
         }
         let name = Name { length, bytes };
-        self.nodes.push(Node { parent: Some(parent), first_child: None, next_sibling: None, name, data })
+        self.nodes.push(Node { parent: Some(parent), last_child: None, next_sibling: None, name, data })
     }
 
     /// Finds the node `name` in `parent`, or adds it at the end.
@@ -145,18 +166,20 @@ impl<D, T> NameTree<D, T> {
     where
         T: Default,
     {
-        let mut last = None;
-        for child in self.children(parent) {
-            if self.name(child) == name {
-                return child;
-            }
-            last = Some(child);
+        if let Some(node) = self.find(parent, name) {
+            return node;
         }
         let node = self.add_unlisted(parent, name, T::default());
-        match last {
-            Some(last) => self.nodes[last].next_sibling = Some(node),
-            None       => self.nodes[parent].first_child = Some(node),
-        }
+        let first = match self.nodes[parent].last_child {
+            Some(last) => self.nodes[last].next_sibling.replace(node),
+            None       => Some(node),
+        };
+        self.nodes[node].next_sibling = first;
+        self.nodes[parent].last_child = Some(node);
+        self.index.insert_unique(self.hash(parent, name), node, |&node| {
+            let node = &self.nodes[node];
+            self.hasher.hash_one((node.parent, node.name.get(&self.long_names)))
+        });
         node
     }
 
@@ -175,10 +198,18 @@ impl<D, T> NameTree<D, T> {
     /// Drops children for which `keep` returns false. The nodes, and what is below them, stay.
     pub fn retain_children(&mut self, parent: NodeId<D, T>, mut keep: impl FnMut(&Self, NodeId<D, T>) -> bool) {
         let children: Vec<_> = self.children(parent).collect();
-        let kept: Vec<_> = children.into_iter().filter(|&child| keep(self, child)).collect();
-        self.nodes[parent].first_child = kept.first().copied();
+        let mut kept = Vec::new();
+        for child in children {
+            if keep(self, child) {
+                kept.push(child);
+            } else {
+                let entry = self.index.find_entry(self.hash(parent, self.name(child)), |&node| node == child);
+                entry.expect("all children are in the index").remove();
+            }
+        }
+        self.nodes[parent].last_child = kept.last().copied();
         for (index, &child) in kept.iter().enumerate() {
-            self.nodes[child].next_sibling = kept.get(index + 1).copied();
+            self.nodes[child].next_sibling = Some(kept[(index + 1) % kept.len()]);
         }
     }
 
