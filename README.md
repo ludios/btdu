@@ -62,10 +62,10 @@ Use cases
 This fork
 ---------
 
-This is a fork of [Vladimir Panteleev's btdu](https://github.com/CyberShadow/btdu), which is written in D, ported to Rust. Packages of distributions, and [the releases there](https://github.com/CyberShadow/btdu/releases), are the original program. The differences that matter most:
+This is a port to Rust of [Vladimir Panteleev's btdu](https://github.com/CyberShadow/btdu), which is written in D. Packages of distributions, and [the releases there](https://github.com/CyberShadow/btdu/releases), are the original program. The differences that matter most:
 
 - It loads and exports large files up to a hundred times faster, needs less memory, and takes more samples per second.
-- It doesn't import JSON exports, only binary ones (`.btdu`).
+- It doesn't import JSON exports, only binary ones (`.btdu`). To look at an old JSON export, use the original program.
 - Deleting is more careful: it never follows a symbolic link and never enters another filesystem, and the displayed sizes are right even if an error stops it.
 
 
@@ -86,7 +86,7 @@ With Rust 1.89 or later:
 
     cargo build --release
 
-The binary will be available at `./target/release/btdu`. It doesn't need any libraries besides libc. `btdu --man` prints the man page.
+The binary will be available at `./target/release/btdu`. The only libraries that it needs are libc and libgcc_s. `btdu --man` prints the man page.
 
 
 Usage
@@ -144,9 +144,9 @@ See [CONCEPTS.md](CONCEPTS.md) for more information about btdu / btrfs concepts,
 
 You can delete the selected file or directory from the filesystem by pressing <kbd>d</kbd> then <kbd>⇧ Shift</kbd><kbd>Y</kbd>. This will recursively delete the file or directory shown as "Full path". While viewing an import, this deletes from the same filesystem, whose top-level subvolume must be mounted at the path recorded in the export. This doesn't work with old exports, which don't have the filesystem's UUID.
 
-Before btdu deletes a subvolume, also one inside the directory that you chose, it asks again; any other answer than yes ends the deletion there. It doesn't enter other filesystems that are mounted below. Deleting needs Linux 5.6 or newer.
+Before btdu deletes a subvolume, also one inside the directory that you chose, it asks again; any other answer than yes ends the deletion there. A subvolume that contains other subvolumes can only be deleted after those. btdu doesn't enter other filesystems that are mounted below. Deleting needs Linux 5.6 or newer.
 
-When deleting files from btdu, the displayed statistics are updated to reflect the deletion accurately. However, deleting files externally during a btdu run will skew the displayed metrics; press <kbd>⇧ Shift</kbd><kbd>R</kbd> to restart sampling and obtain fresh results.
+When deleting files from btdu, the displayed statistics are updated to reflect the deletion accurately. What only the deleted files used is then shown as `<DELETED>`. If btdu goes on taking samples, it still takes them from all the space that was allocated when it started, and shows what is now free there as `<UNUSED>`. Deleting files externally during a btdu run will skew the displayed metrics. In both cases, press <kbd>⇧ Shift</kbd><kbd>R</kbd> to restart sampling and obtain fresh results.
 
 ### Marking
 
@@ -156,7 +156,7 @@ Press <kbd>⇧ Shift</kbd><kbd>M</kbd> to view all marks, and <kbd>⇧ Shift</kb
 
 Press <kbd>*</kbd> to invert marks on the current screen.
 
-In [`--expert` mode](CONCEPTS.md#size-metrics), btdu will show the total exclusive size of (i.e. how much would be freed by deleting) the marked items it the top status bar.
+In [`--expert` mode](CONCEPTS.md#size-metrics), btdu will show the total exclusive size of (i.e. how much would be freed by deleting) the marked items in the top status bar.
 
 Marks are saved in exported `.btdu` and `.json` files. In JSON, a boolean field named `"mark"` will be present on marked nodes.
 
@@ -176,9 +176,9 @@ btdu supports these export formats:
 
 - **Text** (`.txt`): The same tree as in headless mode, for people.
 
-The format is auto-detected from the file extension, or can be specified explicitly with `--export-format`.
+- **du** (`.du`): What `du` would print, for any disk usage analyzer which can load that. `--du` prints this to stdout on exit.
 
-For a more portable (but less detailed) export, use `--du`; the resulting file should then be loadable by any disk usage analyzer which supports loading `du` output.
+The format is auto-detected from the file extension, or can be specified explicitly with `--export-format=binary`, `json`, `human` or `du`.
 
 ### Comparing
 

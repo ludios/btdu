@@ -1,6 +1,6 @@
 ## Overview
 
-btdu takes samples in worker processes, one for each CPU by default. Each worker has a random seed of its own, chooses places in the space, asks btrfs who uses them, and writes what it finds to its standard output. The main process reads that, and arranges the samples in a tree.
+btdu takes samples in worker processes, by default one for each CPU that it may use. Each worker has a random seed of its own, chooses places in the space, asks btrfs who uses them, and writes what it finds to its standard output. The main process reads that, and arranges the samples in a tree. After it has deleted something, it asks the workers, with a byte on their standard input, to forget which subvolumes there are.
 
 ## Source layout
 
@@ -65,11 +65,11 @@ It also makes it simple to pause the workers (SIGSTOP), and to replace them when
 
 ### Why are the samples in groups?
 
-btdu counts data that several files share only once, so it has to choose the file that represents it. The user can change that choice at any time with rules, and deleting the file changes it too. So a sample isn't added to the tree directly. All samples of data that is used by the same files, at the same paths, form a group, and what the tree says about a file is computed from the groups that lead to it. When a rule changes, the tree is computed again. When files are deleted, only the groups that had them are changed.
+btdu counts data that several files share only once, so it has to choose the file that represents it. The user can change that choice at any time with rules, and deleting the file changes it too. So a sample isn't added to the tree directly. All samples of data that is used at the same paths, and equally often at each of them, form a group, and what the tree says about a file is computed from the groups that lead to it. When a rule changes, the tree is computed again. When files are deleted, only the groups that had them are changed, and those that have the same paths after that become one.
 
 The total of a directory is stored as soon as it has several items, because adding it up again for each screen would be slow. A node without a stored total adds up what is below it.
 
-Nodes of the tree are never removed one at a time: a restart keeps them, with their marks, and only removes the groups.
+The memory of a node is never freed. A deletion only takes the node out of the tree, and a restart keeps all nodes, with their marks, and only removes the groups.
 
 ### Why ids and not references?
 
@@ -82,9 +82,9 @@ The interface doesn't remember ids but paths, and looks them up again when the d
 What the interface shows can be old, or come from a file that somebody else made. So:
 
 - The names of files in an import can't be `..`, empty, or contain a `/`.
-- btdu opens the top-level subvolume once, checks that it is the filesystem that the samples are from, and finds everything else from there. It never follows a symbolic link and never enters another filesystem that is mounted below. (This is what `openat2` is for.)
+- btdu opens the top-level subvolume once, checks that it is the filesystem that the samples are from, and finds everything else from there. Below it, btdu never follows a symbolic link and never enters another filesystem that is mounted there. (This is what `openat2` is for.)
 - It looks at the disk before it asks the user, to say what is a directory. If a file has become a directory after that, it stops.
-- It asks again for each subvolume, because deleting one takes all of its files at once.
+- It asks again for each subvolume, because deleting one takes all of its files at once. After the answer, it checks that the same subvolume is still there.
 - What is gone is taken out of the data, also if an error stopped the deletion.
 
 ### Why random samples and not some even / predictable order?
@@ -99,7 +99,7 @@ The problem with the first approach is that the time it takes to resolve a sampl
 
 Though btdu could do this and compensate by scaling the weight of the samples by the time it took to resolve them, this introduces two orders of inaccuracy and causes the results to be further skewed by temporary effects such as disk cache.
 
-The second approach listed above does avoid this problem. However, its implementation requires more elaborate communication with subprocesses - currently, subprocesses do not read any data from the parent process at all.
+The second approach listed above does avoid this problem. However, its implementation requires more elaborate communication with subprocesses - currently, the only thing that subprocesses read from the parent process is the request to forget the subvolumes after a deletion.
 
 ### How does using a random uniform distribution avoid the problem caused by variable sample resolution duration above?
 
