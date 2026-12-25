@@ -616,11 +616,12 @@ impl Browser {
                 };
                 let mut path: ItemPath = data.path(item).into_iter().map(<[u8]>::to_vec).collect();
                 // In the list of marks, Enter shows where the item is
-                if key == Key::Enter && matches!(self.place, Place::Marks { .. }) {
-                    path.pop();
-                }
+                let shows_item = key == Key::Enter && matches!(self.place, Place::Marks { .. }) && path.pop().is_some();
                 self.place = Place::Directory(path);
                 self.text_scroll = Scroll::default();
+                if shows_item {
+                    self.select(data, item);
+                }
             }
             Key::Char('i') => self.show_text(Mode::Info),
             Key::Tab       => self.shows_panels = !self.shows_panels,

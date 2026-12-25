@@ -182,10 +182,10 @@ fn marks_can_be_listed_and_removed() {
     // The marks below a marked directory come after it, whatever the order is
     session.press("s M");
     assert_eq!(session.state(), "marks: >+b b/x +a");
-    // Enter goes to the directory that contains the item
+    // Enter shows the item in its directory
     session.press("Down Enter");
-    assert_eq!(session.state(), "/b: +y x >+old");
-    session.press("Up Up Right");
+    assert_eq!(session.state(), "/b: +y >x +old");
+    session.press("Up Right");
     assert_eq!(session.state(), "/b/y: >+1 +2");
     session.press("M Down Space");
     assert_eq!(session.state(), "marks: +b >+a");
