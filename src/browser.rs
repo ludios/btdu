@@ -521,22 +521,23 @@ impl Browser {
 
     /// Asks whether to delete files. `success` is what to say after it.
     fn ask_to_delete(&mut self, data: &Datasets, targets: Vec<Target>, success: String) {
-        let all_samples = data.main.total_samples();
-        let mut freed = None;
-        if data.main.expert && all_samples > 0 {
-            let samples = Estimate::new(all_samples as f64, count_freed(&data.main, &targets) as f64);
-            freed = Some(samples.times(data.main.total_size as f64 / all_samples as f64));
-        }
         let fs_path = Path::new(OsStr::from_bytes(&data.main.fs_path));
         let plan = if data.main.fs_id == [0; 16] {
             Err("the export doesn't say which filesystem it is from".to_string())
         } else {
             open_top_level(fs_path, data.main.fs_id).and_then(|root| Plan::new(root, targets))
         };
-        match plan {
-            Ok(plan)   => self.popup = Some(Popup::Delete { plan, freed, success }),
-            Err(error) => self.show_message(format!("Cannot delete: {error}")),
+        let plan = match plan {
+            Ok(plan)   => plan,
+            Err(error) => return self.show_message(format!("Cannot delete: {error}")),
+        };
+        let all_samples = data.main.total_samples();
+        let mut freed = None;
+        if data.main.expert && all_samples > 0 {
+            let samples = Estimate::new(all_samples as f64, count_freed(&data.main, &plan.targets) as f64);
+            freed = Some(samples.times(data.main.total_size as f64 / all_samples as f64));
         }
+        self.popup = Some(Popup::Delete { plan, freed, success });
     }
 
     fn delete_selected(&mut self, data: &Datasets) {

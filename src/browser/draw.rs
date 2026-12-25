@@ -877,7 +877,8 @@ impl Browser {
         let main = &data.main;
         let print = |path: &[Vec<u8>]| String::from_utf8_lossy(&main.absolute_path(&print_path(path))).into_owned();
         wand.write_markup("Are you sure you want to delete:\n\n");
-        let is_list = plan.targets.len() > 1 || !plan.targets[0].exceptions.is_empty();
+        let has_exceptions = plan.targets.iter().any(|target| !target.exceptions.is_empty());
+        let is_list = plan.targets.len() > 1 || has_exceptions;
         let mut lines = Vec::new();
         for target in &plan.targets {
             let start = if is_list { "- " } else { "" };
@@ -892,7 +893,7 @@ impl Browser {
             Self::draw_paths(wand, line);
             if wand.y >= end && lines.len() > 0 {
                 // The list of marks is behind this window
-                Self::draw_paths(wand, &format!("- (and {} more marks)", lines.len()));
+                Self::draw_paths(wand, &format!("- (and {} more lines)", lines.len()));
                 break;
             }
         }
@@ -900,15 +901,23 @@ impl Browser {
 
         if plan.targets.iter().any(|target| target.is_directory) {
             wand.write_bold("Warning: ");
-            wand.write_markup(
-                "This will delete all files in the directories above,\n\
+            wand.write_markup(&format!(
+                "This will delete all {}files in the directories above,\n\
                  including those not yet discovered by btdu.\n\n",
-            );
+                if has_exceptions { "other " } else { "" },
+            ));
         }
-        if let Some(freed) = freed {
-            wand.write("This will free ~");
-            wand.write_bold(&human_size(freed.center));
-            wand.write_markup(&format!(" (±{}).\n\n", human_size(freed.half_width())));
+        match freed {
+            // It isn't known how exact this is
+            Some(freed) if freed.center == 0.0 => {
+                wand.write_markup("btdu doesn't have samples of data that this would free.\n\n");
+            }
+            Some(freed) => {
+                wand.write("This will free ~");
+                wand.write_bold(&human_size(freed.center));
+                wand.write_markup(&format!(" (±{}).\n\n", human_size(freed.half_width())));
+            }
+            None => {}
         }
         wand.write_markup(CONFIRM);
     }

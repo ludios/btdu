@@ -487,15 +487,18 @@ fn files_are_deleted_once_the_user_agrees() {
     session.browser.refresh(&session.data);
     let path = files.0.to_str().unwrap();
     let plan = || files.plan(vec![target("b", &["b/y/2"]), target("c", &[])]).unwrap();
-    let ask = |session: &mut Session| {
-        let freed = Some(Estimate { low: 1000.0, center: 2500.0, high: 5000.0 });
+    let ask_with = |session: &mut Session, freed| {
         session.browser.popup = Some(Popup::Delete { plan: plan(), freed, success: "Deleted.".to_string() });
     };
-    ask(&mut session);
+    let ask = |session: &mut Session| ask_with(session, None);
+    ask_with(&mut session, Some(Estimate::new(100.0, 0.0)));
+    let screen = session.draw(150, 40);
+    assert!(screen.contains("btdu doesn't have samples of data that this would free."), "{screen}");
+    ask_with(&mut session, Some(Estimate { low: 1000.0, center: 2500.0, high: 5000.0 }));
     let screen = session.draw(150, 40);
     for text in [
         format!("- {path}/b/ "), format!("  - except {path}/b/y/2 "), format!("- {path}/c "),
-        "Warning: This will delete all files in the directories above,".to_string(),
+        "Warning: This will delete all other files in the directories above,".to_string(),
         "This will free ~2.500 KB (±2.000 KB).".to_string(), "Press [⇧ Shift]+[Y] to confirm,".to_string(),
     ] {
         assert!(screen.contains(&text), "{text}:\n{screen}");
