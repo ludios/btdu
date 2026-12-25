@@ -63,21 +63,12 @@ fn a_file_has_everything_that_is_used() {
 }
 
 #[test]
-fn numbers_use_as_few_bytes_as_they_need() {
-    for (number, length) in [(0, 1), (127, 1), (128, 2), (1 << 14, 3), (1 << 62, 9), (u64::MAX, 10)] {
-        let mut file = Vec::new();
-        write_number(&mut file, number).unwrap();
-        assert_eq!(file.len(), length);
-        assert_eq!(Reader { input: &file[..] }.number(), Ok(number));
-    }
-    // 2^64
-    let too_large = [&[0x80; 9][..], &[2]].concat();
-    assert_eq!(Reader { input: &too_large[..] }.number(), Err("a number is too large".to_string()));
+fn rows_are_differences() {
     let rows = [[0, u64::MAX], [u64::MAX, 0], [1 << 63, 5], [0, 5]];
     let mut file = Vec::new();
     write_rows(&mut file, rows.into_iter()).unwrap();
     let mut read = Vec::new();
-    let result = Reader { input: &file[..] }.rows(4, |row| {
+    let result = Reader::new(&file[..]).rows(4, |row| {
         read.push(row);
         Ok(())
     });

@@ -22,8 +22,7 @@
 //! - the marks: their number, then for each a row of the table of nodes, and a byte that isn't 0 if
 //!   that node is marked
 //!
-//! A number takes 1 to 10 bytes, which have 7 bits each, the lowest first. The highest bit of each
-//! byte says whether another one follows. A string is the number of its bytes, and then these.
+//! Numbers and strings are as in [`crate::encoding`].
 //!
 //! A table is the number of its rows, and then these. Rows refer to rows of other tables, or to
 //! earlier ones of the same table, by their position, which is [`NONE`] for the root. Instead of
@@ -36,6 +35,7 @@ use std::iter;
 
 use crate::arena::{Id, SideTable};
 use crate::dataset::{Dataset, Subvolume};
+use crate::encoding::{Reader, Result, write_number, write_string};
 use crate::names::{NameTree, NodeId, is_special};
 use crate::paths::GlobalPath;
 use crate::samples::{HISTORY, Offset, SampleData};
@@ -57,57 +57,7 @@ const NONE: u64 = u64::MAX;
 
 // Reading
 
-type Result<T> = std::result::Result<T, String>;
-
-struct Reader<R> {
-    input: R,
-}
-
 impl<R: BufRead> Reader<R> {
-    /// The next bytes: at least one, and as many as are available without waiting.
-    fn buffer(&mut self) -> Result<&[u8]> {
-        let buffer = self.input.fill_buf().map_err(|error| error.to_string())?;
-        if buffer.is_empty() {
-            return Err("it ends too early".to_string());
-        }
-        Ok(buffer)
-    }
-
-    /// Reads `count` bytes, and appends them to `out`.
-    fn bytes(&mut self, mut count: u64, out: &mut Vec<u8>) -> Result<()> {
-        while count > 0 {
-            let buffer = self.buffer()?;
-            let length = count.min(buffer.len() as u64) as usize;
-            out.extend(&buffer[..length]);
-            self.input.consume(length);
-            count -= length as u64;
-        }
-        Ok(())
-    }
-
-    fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
-        let mut bytes = Vec::new();
-        self.bytes(N as u64, &mut bytes)?;
-        Ok(bytes.try_into().expect("there are N bytes"))
-    }
-
-    fn number(&mut self) -> Result<u64> {
-        let mut result = 0;
-        for shift in (0..64).step_by(7) {
-            let byte = self.buffer()?[0];
-            self.input.consume(1);
-            // The last byte has only one bit
-            if shift == 63 && byte > 1 {
-                break;
-            }
-            result |= u64::from(byte & 0x7f) << shift;
-            if byte < 0x80 {
-                return Ok(result);
-            }
-        }
-        Err("a number is too large".to_string())
-    }
-
     /// Reads rows of a table, and calls `each` with every row.
     fn rows<const N: usize>(&mut self, count: u64, mut each: impl FnMut([u64; N]) -> Result<()>) -> Result<()> {
         let mut row = [0u64; N];
@@ -140,8 +90,7 @@ impl Strings {
     fn read(input: &mut Reader<impl BufRead>) -> Result<Strings> {
         let mut strings = Strings { bytes: Vec::new(), ends: Vec::new() };
         for _ in 0..input.number()? {
-            let length = input.number()?;
-            input.bytes(length, &mut strings.bytes)?;
+            input.string(&mut strings.bytes)?;
             strings.ends.push(strings.bytes.len());
         }
         Ok(strings)
@@ -179,7 +128,7 @@ fn is_in_error<D, T>(tree: &NameTree<D, T>, node: NodeId<D, T>) -> bool {
 ///
 /// `expert` is whether to show all metrics. The file has them in any case.
 pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
-    let mut input = Reader { input };
+    let mut input = Reader::new(input);
     let magic: [u8; MAGIC.len()] = input.array()?;
     if magic != *MAGIC {
         return Err("it isn't a .btdu file".to_string());
@@ -197,8 +146,7 @@ pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
         data.fs_id = input.array()?;
     }
     data.total_size = input.number()?;
-    let length = input.number()?;
-    input.bytes(length, &mut data.fs_path)?;
+    input.string(&mut data.fs_path)?;
     let strings = Strings::read(&mut input)?;
 
     let mut sub_paths = Vec::new();
@@ -287,26 +235,13 @@ pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
         let [marked] = input.array()?;
         data.set_mark(node, marked != 0);
     }
-    if !input.input.fill_buf().map_err(|error| error.to_string())?.is_empty() {
+    if !input.is_at_end()? {
         return Err("there is something after its end".to_string());
     }
     Ok(data)
 }
 
 // Writing
-
-fn write_number(out: &mut impl Write, mut number: u64) -> io::Result<()> {
-    while number >= 0x80 {
-        out.write_all(&[number as u8 | 0x80])?;
-        number >>= 7;
-    }
-    out.write_all(&[number as u8])
-}
-
-fn write_string(out: &mut impl Write, string: &[u8]) -> io::Result<()> {
-    write_number(out, string.len() as u64)?;
-    out.write_all(string)
-}
 
 /// Writes rows of a table, without their number.
 fn write_rows<const N: usize>(out: &mut impl Write, rows: impl Iterator<Item = [u64; N]>) -> io::Result<()> {

@@ -10,6 +10,7 @@ mod browser;
 mod comparison;
 mod dataset;
 mod disk_map;
+mod encoding;
 mod estimate;
 mod interface;
 mod json;
