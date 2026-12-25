@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Instant;
 
@@ -186,7 +187,8 @@ fn zones(fs: &File, physical: bool) -> Result<Vec<Zone>, Failure> {
 pub const COVERED: &str = "Something is mounted over the subvolume";
 
 fn open_directory(path: &[u8]) -> Result<File, Failure> {
-    File::open(OsStr::from_bytes(path)).map_err(|error| Failure {
+    let directory = File::options().read(true).custom_flags(OFlag::O_DIRECTORY.bits()).open(OsStr::from_bytes(path));
+    directory.map_err(|error| Failure {
         errno: error.raw_os_error().unwrap_or(0),
         path: path.to_vec(),
         ..Failure::new("open")
@@ -195,10 +197,12 @@ fn open_directory(path: &[u8]) -> Result<File, Failure> {
 
 struct Worker<'a> {
     fs: &'a File,
+    /// Its UUID.
+    fs_id: [u8; 16],
     /// The path at which the top-level subvolume is mounted.
     fs_path: &'a Path,
     space: Space,
-    /// The paths of the subvolumes that the receiver knows, or why btdu can't reach one.
+    /// The paths of the subvolumes that the receiver knows, or why one doesn't have a path.
     subvolumes: HashMap<u64, Result<Vec<u8>, Failure>>,
     /// Encoded messages that weren't sent yet.
     unsent: Vec<u8>,
@@ -225,7 +229,8 @@ impl Worker<'_> {
         }
     }
 
-    /// Finds the path of a subvolume, or why btdu can't reach it. Tells the receiver about it.
+    /// Finds the path of a subvolume, or why it doesn't have one, and tells the receiver where it is.
+    /// The outer error means that this can't be found out.
     fn subvolume_path(&mut self, id: u64) -> Result<Result<Vec<u8>, Failure>, Failure> {
         if let Some(known) = self.subvolumes.get(&id) {
             return Ok(known.clone());
@@ -238,20 +243,22 @@ impl Worker<'_> {
         } else {
             Err(Failure::new("Unresolvable root"))
         };
-        // Otherwise btdu would look for the files in what is mounted there
-        let path = path.and_then(|path| {
-            let directory = open_directory(&path)?;
-            // Another filesystem can have a subvolume with the same id
-            if btrfs::subvolume_id(&directory)? == Some(id)
-                && btrfs::filesystem_id(&directory)? == btrfs::filesystem_id(self.fs)?
-            {
-                return Ok(path);
-            }
-            Err(Failure { path, ..Failure::new(COVERED) })
-        });
         self.send(Message::Subvolume { id, place });
         self.subvolumes.insert(id, path.clone());
         Ok(path)
+    }
+
+    /// Opens the root directory of a subvolume, if it is at `path`.
+    fn open_subvolume(&self, id: u64, path: Vec<u8>) -> Result<File, Failure> {
+        let directory = open_directory(&path)?;
+        // Something else can be mounted there at any time, also another filesystem that has a
+        // subvolume with the same id. Asking for the id fails on filesystems of other kinds
+        if btrfs::subvolume_id(&directory).is_ok_and(|found| found == Some(id))
+            && btrfs::filesystem_id(&directory).is_ok_and(|found| found == self.fs_id)
+        {
+            return Ok(directory);
+        }
+        Err(Failure { path, ..Failure::new(COVERED) })
     }
 
     /// Finds the files that use the data at a logical address.
@@ -259,9 +266,10 @@ impl Worker<'_> {
     /// Returns an error only if there may be more than those that it added to `uses`.
     fn find_uses(&mut self, logical: u64, ignore_offset: bool, uses: &mut Vec<Use>) -> Result<(), Failure> {
         for owner in btrfs::owners(self.fs, logical, ignore_offset)? {
-            let path = self.subvolume_path(owner.subvolume)?;
-            let paths = path.and_then(|path| btrfs::paths(&open_directory(&path)?, owner.inode));
-            uses.push(Use { subvolume: owner.subvolume, paths });
+            let id = owner.subvolume;
+            let path = self.subvolume_path(id)?;
+            let paths = path.and_then(|path| btrfs::paths(&self.open_subvolume(id, path)?, owner.inode));
+            uses.push(Use { subvolume: id, paths });
         }
         Ok(())
     }
@@ -320,7 +328,8 @@ fn send_samples(fs_path: &Path, physical: bool, seed: u32, input: &mut File, out
         return Err(Failure::new("The filesystem has no chunks").into());
     }
 
-    let mut worker = Worker { fs: &fs, fs_path, space, subvolumes: HashMap::new(), unsent: Vec::new() };
+    let fs_id = btrfs::filesystem_id(&fs)?;
+    let mut worker = Worker { fs: &fs, fs_id, fs_path, space, subvolumes: HashMap::new(), unsent: Vec::new() };
     worker.send(Message::Start { total_size });
     let mut random = Random::new(seed);
     loop {
@@ -377,7 +386,8 @@ mod tests {
         fcntl(&input, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).unwrap();
         let fs = File::open("/").unwrap();
         let subvolumes = HashMap::from([(TOP_LEVEL, Ok(vec![]))]);
-        let mut worker = Worker { fs: &fs, fs_path: Path::new("/"), space: Space::new(vec![]), subvolumes, unsent: vec![] };
+        let space = Space::new(vec![]);
+        let mut worker = Worker { fs: &fs, fs_id: [0; 16], fs_path: Path::new("/"), space, subvolumes, unsent: vec![] };
         worker.forget_if_asked(&mut input).unwrap();
         assert_eq!((worker.subvolumes.len(), worker.unsent.len()), (1, 0));
         asks.write_all(&[0, 0]).unwrap();
