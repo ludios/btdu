@@ -48,7 +48,7 @@ A group stores the index of its representative path and the node of that path. W
 	2. Empty the link lists of the deleted nodes. They lead only to those groups.
 	3. For each of those groups: remove the deleted paths, choose the representative, find or add the group in the set, link it if it isn't linked there, and put the samples back.
 - **Rebuild:** drop all links, set the totals to 0, and link each group again. Skip this for a dataset from a JSON export, which has totals but no groups; D erases its numbers.
-- **Restart:** replace the arenas of the groups, links, paths and `SubPath`s by new ones (`Vec::clear` would keep the memory), and empty the link lists of the tree nodes. The tree nodes, their ids, marks and names stay, so their long names must be stored apart from those of the `SubPath`s.
+- **Restart:** replace the arenas of the groups, links, paths and `SubPath`s by new ones (`Vec::clear` would keep the memory), empty the link lists of the tree nodes, and set the totals to 0, including those of the marked items. The tree nodes, their ids, marks and names stay, so their long names must be stored apart from those of the `SubPath`s.
 
 A throwaway Rust program followed these rules for 20,000 random runs with 175,000 deletions, rebuilds under another rule, and restarts. The represented samples of every node, and the shared and exclusive samples of every leaf, always agreed with brute force, with and without `--expert`. It failed at once without step 2. It didn't cover offsets, durations or marks. Write such a test for the port too.
 
@@ -62,7 +62,7 @@ Memory: 8 bytes for each path of a group plus 8 for each group; with `--expert`,
 
 - Ids aren't the indices in the file. The reader and the writer both translate: `subPathRoot` is -1 in the file and isn't in its table.
 - The reader keeps two equal `SubPath`s apart, as D does, because merging them changes `seenAs`.
-- **The writer writes only the `SubPath`s that a root or a group of the main data uses.** This is a deliberate difference from D, which writes its whole `SubPath` arena, shared by both datasets, so an export made after `--compare` with a `.btdu` baseline contains the baseline's file names. Files with that leak exist, so a separate arena alone isn't enough. After a restart, D also writes the names from before it.
+- **The writer writes only the `SubPath`s that a root or a group of the main data uses.** This is a deliberate difference from D, which writes its whole `SubPath` arena, shared by both datasets, so an export made after `--compare` with a `.btdu` baseline contains the baseline's file names. Files with that leak exist, so a separate arena alone isn't enough. (If D saved a mark on an item that only the baseline had, its name can't be told from a real one.) After a restart, D also writes the names from before it.
 - Sharing the arena doesn't make D reuse `SubPath`s: `visitSubPaths` in `binexp.d` creates each imported one without adding it to its parent's children, so a lookup by name never finds it.
 
 ## Comparing with the baseline
@@ -70,14 +70,20 @@ Memory: 8 bytes for each path of a group plus 8 for each group; with `--expert`,
 The user chose separate arenas for the baseline over one tree with numbers for both datasets, and over arenas shared by both as in D. The user also chose to show items that only the baseline has without adding anything to the main tree:
 
 	enum Item {
-	    Current(Id<Main, Node<Main>>),
+	    MainOnly(Id<Main, Node<Main>>),
 	    Both(Id<Main, Node<Main>>, Id<Baseline, Node<Baseline>>),
 	    BaselineOnly(Id<Baseline, Node<Baseline>>),
 	}
 
-	/// The items in `dir`: the children that it has in either tree, joined by name.
+	/// What is at `path` (names, from the root), or None if neither tree has it.
+	fn find(&self, path: &[Name]) -> Option<Item>;
+	/// The children that `dir` has in either tree, joined by name.
 	fn list(&self, dir: Item) -> Vec<Item>;
 
-- D instead adds an empty node to the main tree for each such item when it lists the directory. Those nodes end up in `--du` output (ran) and JSON exports, and in `.btdu` exports if they are marked. They also give a file children if it was a directory before, which stops debug builds (reviewers ran both).
-- The interface's position, its selection and the text output use `Item`. Marking or deleting a `BaselineOnly` item shows a message, because it isn't in the current data. Its info panel says "(deleted)", where D says "~0".
-- The join replaces `findInCompareTree`, which follows the names from the root for each item. To find the baseline's node for a single node, for example a marked one, still do that. Don't remember that a node wasn't found: a rebuild can add nodes to the baseline, and D then keeps showing "(new)".
+- One module knows both datasets, and has `Item` and these functions.
+- **An `Item` is valid only until the trees change.** Samples, rebuilds and deletions add and remove nodes: a live run starts with an empty main tree, so at first every item of the baseline is `BaselineOnly`. So what the interface remembers (its position, the selection, the state of each directory) is a path, and it calls `find` again at each refresh. D remembers that `findInCompareTree` didn't find a node, and keeps showing "(new)" after a rebuild added it.
+- **`BaselineOnly` doesn't mean deleted.** The file may not have been sampled yet, or, without `--expert`, another path represents its data. The info panel shows "(no samples)" as the new size, where D shows "~0".
+- Marking or deleting a `BaselineOnly` item shows a message. Without `--compare`, btdu wouldn't show the item at all. `*`, which inverts the marks of all listed items, skips it. Opening it, P, I and `y` work, because they need only a path.
+- If a file was a directory in the baseline, opening the `Both` item lists the baseline's children.
+- The text output uses `list` too, but still leaves out items with less than 1% of the main data's samples, as D does: see "Tricky areas".
+- D instead adds an empty node to the main tree for each item that only the baseline has, when the interface or the text output lists the directory. Later JSON exports and `--du` output contain those nodes, and `.btdu` exports contain the marked ones. They can also give a file children, which fails an assertion in the build with `debug(check)`. (All of this was run.)

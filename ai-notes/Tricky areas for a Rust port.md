@@ -20,16 +20,15 @@ These are also still in the D code:
 - **Deleting from a JSON import leaves the totals of the parent directories as they were**, because such an import has no groups to evict from.
 - **P and I on a JSON import erase its numbers and leave the popup open**: `startRebuild` resets the tree, but there are no groups to rebuild it from, so the main loop never sees a rebuild finish (a reviewer ran it).
 - **Workers can fall behind the generation counter for good.** Each deletion sends SIGUSR1, and signals that arrive while a worker is stopped collapse into one. After two deletions while paused, every later sample from that worker is discarded. Send the generation itself instead of counting signals.
-
 - **Deleting twice can make a directory's total too small** (ran at 913c80ebb553), because eviction can link a group again at the head of a node's list. When that group is edited later, `getNext` returns null for it, so a total copied from the children at that moment misses the node's other groups. In a unittest without `--expert`: add the groups `other`, `a d/x d/yyy` and `d/x`, delete `a`, then `d/x`. `d` then has 0 samples, and its child `d/yyy` has 1.
-- **A rebuild counts the marked exclusive samples twice**: `startRebuild` resets `markTotalSamples`, but not the exclusive total in `marked` (a reviewer ran it).
+- **With `--expert`, each rebuild adds the marked exclusive samples again**: `startRebuild` resets `markTotalSamples`, but not the exclusive total in `marked` (a reviewer ran it). Changing a mark resets both, so the first rebuild after that is still correct.
 - **After a restart, a deleted node still points to its freed groups**, because the reset walks the tree from the root. The UI can still be showing that node.
 - **Merging groups doesn't correct `numSingleSampleGroups`**, so the coverage estimate comes out too low.
 - With `--compare`:
 	- P and I erase the numbers of a JSON baseline, as they do for a JSON import.
 	- With `--expert`, pressing `m` until it shows the distributed size ends btdu: `sizeMetricSampleType` has `assert(false)` for it (a reviewer ran it).
 	- The text output leaves out items that only the baseline has (ran), and items that now have less than 1% of the samples, however much they shrank. If the current data has 0 samples, it prints nothing.
-	- A live run doesn't warn if the baseline was sampled in another mode, or on another filesystem, because the check runs before the first worker reports the UUID.
+	- A live run doesn't warn if the baseline was sampled with another `--expert` or `--physical`, because `main.d:169` checks that only for imports, and there it compares with the options instead of the imported data. It doesn't warn about another filesystem either, because that check runs before the first worker reports the UUID.
 
 ## Tree and sharing groups
 
@@ -64,7 +63,7 @@ These are also still in the D code:
 - **`ncurses` and `pancurses` have RustSec advisories without a patched version** (RUSTSEC-2019-0006, RUSTSEC-2019-0005). A grid of cells, such as ratatui's `Buffer`, is a better base.
 - **ratatui's widgets can't replace `Wand`.** It wraps words by reading them back from the screen (`curses.d:232`), measures by drawing off screen (`:548`), uses negative coordinates, and draws again if the scroll position was wrong (`browser.d:1343`). Port `Wand` itself onto the grid, and pass `&mut Wand` into each closure instead of capturing it.
 - Drawing closures run more than once, and `writeOffset` depends on that: its static `maxWidth` grows in the measuring pass (`browser.d:1259`).
-- **Drawing changes the tree**: `update()` finishes deletions, and compare mode adds placeholder nodes (`browser.d:481`, and `impexp.d:466` during an export).
+- **Drawing changes the tree**: `update()` finishes deletions, and compare mode adds placeholder nodes (`browser.d:481`, and `impexp.d:466` during an export). The port doesn't add those: see [Data model for the Rust port.md](Data%20model%20for%20the%20Rust%20port.md).
 - **Replace control characters yourself**, as `curses.d:953` does; otherwise a file name can send escape sequences to the terminal. In `unicode-width` 0.2.3, ESC has width `None` as a `char` but 1 as a `str` (ran).
 - **ncurses also handles** Ctrl+C, SIGTERM, Ctrl+Z and resizes. In crossterm's raw mode, Ctrl+C and Ctrl+Z are ordinary keys.
 - `pathabbrev.d` picks what to shorten from the edit path of Phobos's `levenshteinDistanceAndPath`, so ties between equally short paths affect the display. It also counts code points, not columns, so wide characters overflow.

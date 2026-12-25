@@ -45,8 +45,8 @@ Importing a saved export doesn't need root or btrfs. Build the D version once fr
 
 - `btdu --import --headless --export=OUT.json IN`: the tree and its sums. Add `--expert` for a `.btdu` input.
 - `btdu --import --headless --export=OUT.btdu IN.btdu`: the binary writer. A JSON import can't be exported as `.btdu`. Also let the D program read what Rust wrote; otherwise a writer and reader that share a mistake pass.
-- `btdu --import --headless [--compare=BASE] IN`, without `--export` or `--du`: the only headless output that shows differences from the baseline. With `--export=OUT.json`, a port with broken differences passes.
-- `btdu --import --headless --compare=BASE.btdu --export=OUT.btdu IN.btdu`, with a file name that only `BASE.btdu` has: `OUT.btdu` must not contain that name. D's does, and the port differs on purpose: see [Data model for the Rust port.md](Data%20model%20for%20the%20Rust%20port.md), which has all such differences in how data is stored.
+- `btdu --import --headless [--compare=BASE] IN`, without `--export` or `--du`: the text output, the only headless one that shows differences from the baseline. `--export=OUT.txt` writes the same to a file. With `--export=OUT.json`, a port with broken differences passes.
+- `btdu --import --headless --compare=BASE.btdu --export=OUT.btdu IN.btdu`, with a file name that only `BASE.btdu` has: `OUT.btdu` must not contain that name. This command never lists a directory, so also check in a unit test that listing one with `--compare` doesn't change the JSON export. D fails both, and the port differs on purpose: see [Data model for the Rust port.md](Data%20model%20for%20the%20Rust%20port.md), which has all such differences in how data is stored.
 - `--export-seen-as`: only with a `.btdu` input that has shared extents, because a JSON import drops `seenAs`.
 - `--du`, also with `BTDU_BLOCK_SIZE=1`.
 - Old formats: a version 1 `.btdu` file, and JSON without `physical` and `fsid`.
