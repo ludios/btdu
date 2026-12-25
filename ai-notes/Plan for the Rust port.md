@@ -8,15 +8,23 @@ Written 2026-12-25 for Claude Opus 5.6, which will do the port. Read this first,
 
 **(ran)** marks what was tried, not only read.
 
-## Waiting for the user
+## What the user decided
 
-The plan assumes the first answer of each until the user says otherwise.
+On 2026-12-25:
 
-1. **After the switch, what happens to the D code and to upstream's later changes?** Delete the D, and don't follow upstream. Or: delete the D, but port upstream's later fixes by hand (22 commits since June 2026). Or: keep both programs in the repository.
-2. **Which features can go?** None. Candidates: importing JSON (exporting it would stay), `--physical`, `--auto-mount`. Importing JSON is the best candidate: such a tree has totals but no groups, so it needs exceptions in many places, and 4 of the bugs in the tricky areas note come from them. `.btdu` files don't have this problem.
-3. **Can the port be tested on a real export?** Only on synthetic ones. A real `.btdu` file would show memory use and speed on real sharing, which nobody has measured. It would stay outside the repository.
+- **The Rust program doesn't import JSON.** It still exports JSON, and imports `.btdu`. So `aggregateOnly` and everything that depends on it goes, and `--compare` takes only `.btdu` files too.
+- **`root@aclank` is available for testing.** See the rules below.
+- **The D code can be deleted**, during the port or at the end. Step 9 does it, because until then it is easier to read the D code beside the Rust. The fork then stops following upstream.
+- All other features stay, because the user didn't name any other to drop.
 
-Besides that, the port needs the user once: step 8 ends with a script that needs root.
+## Testing on aclank
+
+It is a machine that the user and other sessions work on, with the same kernel as xclank. Its root filesystem is btrfs on one device: 1.9 TB, 650 GB used, top-level subvolume mounted at `/`, `/nix/store` mounted read-only on top. So sampling `/` is a realistic test.
+
+- As root, write only below one new directory in `/tmp`, and remove it afterwards.
+- Only ever sample `/`. Test deletion, `--auto-mount`, and anything that writes, on filesystems that you make in image files in that directory, mounted below it. Detach the loop devices afterwards.
+- Never press `d` or `D` in a btdu that shows `/`. Give such a run a mount namespace with a read-only `/`, for example with `unshare -m`, so that a mistake can't delete anything.
+- Exports of `/` have private file names. Leave them on aclank, and don't copy names into the repository, commit messages or prompts for other models.
 
 ## Finished means
 
@@ -24,7 +32,7 @@ Besides that, the port needs the user once: step 8 ends with a script that needs
 - The comparisons below don't find any difference that isn't listed under "Accepted differences".
 - Every line of the D code that a comparison never ran is listed, with the test that covers it instead, or the reason why it doesn't need one.
 - On the largest available export, the Rust program doesn't use more memory or time than the D program. In the VM, it takes at least as many samples per second.
-- The user has run the script of step 8 on a real filesystem.
+- The comparison on aclank's root filesystem (step 8) is done.
 
 ## Way of working
 
@@ -56,6 +64,7 @@ If a decision is missing, choose what the D program does, and add the question t
 
 ## Accepted differences
 
+- There is no import of JSON. A file that isn't a `.btdu` file gives an error that says so.
 - The differences that the data model note lists: rows for items that only the baseline has, and exports without unused names.
 - The order of `seenAs`, and of the paths in a group.
 - The last digit of a size that is exactly halfway between two printed values, and the sector (`sampleIndexToSector`) of a few extreme positions, both caused by 80-bit `real`. The positions themselves must be the same.
@@ -86,7 +95,7 @@ Add to this list before you accept another difference.
 In `port/`, which step 9 deletes:
 
 - **The D program**, built with `nix build` from commit 195a9c92f1ea. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
-- **Test data**, all synthetic: a Python script that writes random `.btdu` (versions 1 and 2) and JSON files; and exports of real sampling, copied out of the test VM. For the `.btdu` format, follow `visitSharingGroup` in `binexp.d`, because the overview above it leaves out some fields. Include reflinks, snapshots, several profiles, `--physical`, `--expert`, `<ERROR>` nodes, names over 23 bytes, names that aren't UTF-8, wide characters, and deep directories.
+- **Test data**, all synthetic: a Python script that writes random `.btdu` files (versions 1 and 2); and exports of sampling small filesystems, made in image files on aclank. For the `.btdu` format, follow `visitSharingGroup` in `binexp.d`, because the overview above it leaves out some fields. Include reflinks, snapshots, several profiles, `--physical`, `--expert`, `<ERROR>` nodes, names over 23 bytes, names that aren't UTF-8, wide characters, and deep directories.
 - **`compare`**: runs both programs with each headless command on each file, brings the exports into a normal form (the tricky areas note says how), and compares files, stdout, stderr and exit status. It prints how many comparisons it made. The D program's headless output was the same in each of 3 runs **(ran)**.
 - **`screens`**: runs both programs in tmux, sends the same keys, and compares `tmux capture-pane -e -p` after every key, so text and colors must match. Also compare the cursor, which only `tmux display -p '#{cursor_x},#{cursor_y} #{cursor_flag}'` shows. With D against D, 30 keys gave the same screens in 3 runs **(ran)**. It plays written key sequences, and random ones from a seed, at 3 terminal sizes. Run sessions in parallel. A key may not have been handled yet when the screen looks stable, so repeat a session with longer waits before you believe a difference.
 - **Coverage of the D code**: `dub build --build=cov` writes a `.lst` file per module with a count for each line **(ran)**. Give each run a directory of its own and add up the counts afterwards, because the runtime's `merge` option crashes at exit. Run btdu to its normal end; a killed process doesn't write anything. A signal ends the sampling workers too, so for the VM, change `sample.d` in the coverage build so that a worker returns normally after some samples, and check that its report has lines that ran.
@@ -97,7 +106,7 @@ Done when D compared with D has no differences, and the coverage report exists.
 
 `Cargo.toml` in the top directory and the code in `src/`. All options of `main.d`, also the hidden ones (the package uses `--man`, and the VM test `--wait-for-subprocesses`), with the same conflicts between them. In `flake.nix`: `btdu-rs` as another package, `cargo test` and `clippy` as checks, the VM test for either program, and the three static builds.
 
-Make the static builds with prebuilt targets from [fenix](https://github.com/nix-community/fenix) and `rust-lld`: a prototype with all the crates below took 7 s for each of x86-64, aarch64, armv6l and i686, didn't need a C compiler for the target, and ran, under `qemu-arm -cpu arm1176` too **(ran)**. nixpkgs' own `pkgsStatic` would first have to build toolchains for the two ARM targets, which its binary cache doesn't have. The normal package uses the `rustc` from nixpkgs (1.89 in `flake.lock`).
+Make the static builds with prebuilt targets from [fenix](https://github.com/nix-community/fenix) and `RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static"`: a prototype with all the crates below took 7 s for each of x86-64, aarch64, armv6l and i686, didn't need a C compiler for the target, and ran, under `qemu-arm -cpu arm1176` too **(ran)**. nixpkgs' own `pkgsStatic` would first have to build toolchains for the two ARM targets, which its binary cache doesn't have. The normal package uses the `rustc` from nixpkgs (1.89 in `flake.lock`).
 
 ### 3. Pure functions
 
@@ -111,7 +120,7 @@ Test with random runs against brute force, as the unit test "Random deletions gi
 
 ### 5. Files and text output
 
-Read and write `.btdu`, read and write JSON, `--du`, the text output, and `--compare` without the interface. After this step `btdu --headless --import` is complete. Also let each program read what the other one wrote.
+Read and write `.btdu`, write JSON, `--du`, the text output, and `--compare` without the interface. After this step `btdu --headless --import` is complete. Also let each program read what the other one wrote.
 
 ### 6. Interface, on imports
 
@@ -119,7 +128,7 @@ Read and write `.btdu`, read and write JSON, `--du`, the text output, and `--com
 
 ### 7. Sampling
 
-The ioctls, the worker processes, `--auto-mount`, the limits, seeds, restarting, and the main loop. Keep worker processes. Compare in the VM: on a filesystem that nothing writes to, `-j1 --seed=S --max-samples=N` must give the same export in both programs, except the durations. Then run the VM test with the Rust program, without `test_deletion_from_import`.
+The ioctls, the worker processes, `--auto-mount`, the limits, seeds, restarting, and the main loop. Keep worker processes. Compare in the VM: on a filesystem that nothing writes to, `-j1 --seed=S --max-samples=N` must give the same export in both programs, except the durations. Then run the VM test with the Rust program, without `test_deletion_from_import`. Before that, change the tests that import JSON to import `.btdu`, which the D program must pass too.
 
 Measure samples per second and memory of both programs there.
 
@@ -137,11 +146,11 @@ Don't copy D's way of finding the files, because it can delete files that the us
 
 Test most of this without root and without the VM: `/tmp` on this machine is btrfs (check with `stat -f`), where any user can create a subvolume, and can remove it with `rmdir` once it is empty **(ran)**. Test in the VM what needs root: deleting nested subvolumes, exclusions inside them, mounts below the root, and errors partway. Then the whole VM test must pass.
 
-At the end, write a script for the user to run as root: it samples a real filesystem with both programs and the same seeds, without deleting anything, and reports memory, speed, and how far the sizes are apart, without printing file names. Files that change in between cause differences that aren't mistakes.
+At the end, sample `/` on aclank with both programs and the same seeds, and compare memory, speed, and how far the sizes are apart. Files that change in between cause differences that aren't mistakes.
 
 ### 9. Switch to Rust
 
-After the user has run that script: make the Rust program the default package, and use it in the NixOS module and in CI. Once the comparisons pass, record the Rust program's output and screens for a small part of the test data, and keep them as tests, so that the tests don't need the D program. Delete `source/`, the dub files, `ci/patches/`, `port/`, and about 260 lines of static builds in `flake.nix`. Update README.md, ARCHITECTURE.md and AGENTS.md, and merge what is still true in these notes into ARCHITECTURE.md.
+Make the Rust program the default package, and use it in the NixOS module and in CI. Once the comparisons pass, record the Rust program's output and screens for a small part of the test data, and keep them as tests, so that the tests don't need the D program. Delete `source/`, the dub files, `ci/patches/`, `port/`, and about 260 lines of static builds in `flake.nix`. Update README.md, ARCHITECTURE.md and AGENTS.md, and merge what is still true in these notes into ARCHITECTURE.md.
 
 Keep the name `btdu`, the version, and the GPL 2 (only), because the port is a derived work. Don't push, tag or publish.
 
@@ -160,7 +169,8 @@ All that the tricky areas note lists and that still exist, one commit each, with
 | `hashbrown` | hash set of group ids (`HashTable`) |
 | `rand_mt` | the same random numbers as D |
 | `memmap2` | reading `.btdu` files |
-| `serde`, `serde_json` with `unbounded_depth` | reading JSON. Writing it takes our own string writer |
+
+Writing JSON takes our own string writer, because names aren't always UTF-8.
 
 These and everything they depend on have licenses that fit the GPL 2, and accept Rust 1.88 **(ran)**. Don't ship a crate that is only under Apache 2.0, such as `insta`.
 
