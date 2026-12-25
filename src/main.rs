@@ -13,6 +13,7 @@ mod paths;
 mod probe;
 mod random;
 mod rules;
+mod samples;
 mod units;
 
 use std::io;
