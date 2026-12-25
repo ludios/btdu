@@ -26,7 +26,7 @@ These are also still in the D code:
 - **Deleting from a JSON import leaves the totals of the parent directories as they were**, because such an import has no groups to evict from.
 - **P and I on a JSON import erase its numbers and leave the popup open**: `startRebuild` resets the tree, but there are no groups to rebuild it from, so the main loop never sees a rebuild finish (a reviewer ran it).
 - **Workers can fall behind the generation counter for good.** Each deletion sends SIGUSR1, and signals that arrive while a worker is stopped collapse into one. After two deletions while paused, every later sample from that worker is discarded. Send the generation itself instead of counting signals.
-- **With `--expert`, each rebuild adds the marked exclusive samples again**: `startRebuild` resets `markTotalSamples`, but not the exclusive total in `marked` (a reviewer ran it). Changing a mark resets both, so the first rebuild after that is still correct.
+- **With `--expert`, each rebuild adds the marked exclusive samples again**: `startRebuild` resets `markTotalSamples`, but not the exclusive total in `marked` (a reviewer ran it). Changing a mark resets both, so a rebuild is still correct if no samples arrived since then, as in an import or a paused run.
 - **After a restart, a deleted node still points to its freed groups**, because the reset walks the tree from the root. The UI can still be showing that node.
 - **Merging groups doesn't correct `numSingleSampleGroups`**, so the coverage estimate comes out too low.
 - With `--compare`:
