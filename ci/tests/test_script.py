@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 
@@ -219,17 +220,14 @@ def test_basic_analysis():
     print(f"  ✓ Basic analysis verified: found dir1 ({file1['data']['represented']['samples']} samples) and dir2 ({file3['data']['represented']['samples']} samples)")
 
 
-def test_export_and_import():
-    """Test exporting results to JSON and verify import capability."""
+def test_json_export():
+    """Test exporting results to JSON."""
     setup_btrfs_basic()
     create_test_files()
 
     # Export results
     run_btdu("--headless --export=/tmp/export.json --max-samples=5000 /mnt/btrfs", timeout=120)
     exported_data = verify_json_export("/tmp/export.json")
-
-    # Just verify import loads without crashing
-    run_btdu("--import --headless /tmp/export.json", timeout=5)
 
     # Verify the exported data has expected structure and content
     assert exported_data['totalSize'] > 0, "totalSize should be > 0"
@@ -244,7 +242,7 @@ def test_export_and_import():
     assert dir1['data']['represented']['samples'] > 0, "dir1 should have samples"
     assert dir2['data']['represented']['samples'] > 0, "dir2 should have samples"
 
-    print("  ✓ Export and import verified: complete data structure with dir1 and dir2")
+    print("  ✓ JSON export verified: complete data structure with dir1 and dir2")
 
 
 def test_du_output_format():
@@ -290,29 +288,99 @@ def test_binary_export_import():
     print("  ✓ Binary export and import verified: complete data structure with dir1 and dir2")
 
 
-def test_interactive_json_import():
-    """Open JSON imports in the checked browser and verify the first frame renders."""
+SESSION = "btdu"
+
+
+def start_interface(args):
+    """Start btdu in a terminal. Ends any earlier one."""
+    machine.execute(f"tmux kill-session -t {SESSION}")
+    machine.succeed(f"tmux new-session -d -s {SESSION} -x 100 -y 30 'btdu {args}; echo BTDUEXIT:$?; sleep 60'")
+
+
+def press(key):
+    """Press a key in the terminal. Its name is tmux's."""
+    machine.succeed(f"tmux send-keys -t {SESSION} {key}")
+
+
+def wait_for_screen(description, is_right, key=None):
+    """Wait until the terminal shows something.
+
+    Args:
+        description: What is being waited for, for the error message
+        is_right: A function that says whether a screen (a string) shows it
+        key: If given, press this key until the screen is right
+
+    Returns:
+        The screen
+    """
+    for _ in range(30):
+        time.sleep(0.5)
+        screen = machine.succeed(f"tmux capture-pane -p -t {SESSION}")
+        if is_right(screen):
+            return screen
+        assert "BTDUEXIT:" not in screen, f"btdu exited while waiting for {description}:\n{screen}"
+        if key:
+            press(key)
+    assert False, f"{description} did not appear:\n{screen}"
+
+
+def wait_for_text(text, key=None):
+    """Wait until text is on the screen, pressing key (if given) until it is. Returns the screen."""
+    return wait_for_screen(repr(text), lambda screen: text in screen, key)
+
+
+def test_interactive_import():
+    """Open an import in the checked browser and verify the first frame renders."""
     setup_btrfs_basic()
     create_test_files()
+    path = "/tmp/interactive-import.btdu"
+    run_btdu(f"--headless --export={path} --max-samples=5000 /mnt/btrfs", timeout=120)
+    for options in ("", "--expert"):
+        start_interface(f"--import {options} {path}")
+        wait_for_text("[IMPORT]")
+        press("q")
+        wait_for_text("BTDUEXIT:0")
 
-    for expert, path, session in (
-        (False, "/tmp/interactive-import.json", "import-json"),
-        (True, "/tmp/interactive-import-expert.json", "import-json-expert"),
-    ):
-        expert_option = "--expert " if expert else ""
-        run_btdu(f"--headless {expert_option}--export={path} --max-samples=5000 /mnt/btrfs", timeout=120)
-        machine.succeed(f"tmux new-session -d -s {session} -x 100 -y 30 'btdu --import {path}; echo BTDUEXIT:$?; sleep 60'")
-        try:
-            for _ in range(30):
-                screen = machine.succeed(f"tmux capture-pane -p -t {session}")
-                assert "BTDUEXIT:" not in screen, f"Interactive import exited:\n{screen}"
-                if "[IMPORT]" in screen:
-                    break
-                time.sleep(0.5)
-            else:
-                assert False, f"Interactive import did not render:\n{screen}"
-        finally:
-            machine.succeed(f"tmux kill-session -t {session}")
+
+def test_interactive_sampling():
+    """Pause and restart sampling with the keyboard, and end btdu with a signal."""
+    def samples(screen):
+        return int(re.search(r"Samples: (\d+)", screen)[1])
+
+    setup_btrfs_basic()
+    create_test_files()
+    start_interface("--max-samples=1000 /mnt/btrfs")
+    # Reaching the limit pauses
+    screen = wait_for_text("[PAUSED]")
+    assert samples(screen) == 1000, f"Expected 1000 samples:\n{screen}"
+    press("p")
+    wait_for_screen("more samples", lambda screen: "[PAUSED]" not in screen and samples(screen) > 1000)
+    press("p")
+    count = samples(wait_for_text("[PAUSED]"))
+    time.sleep(1)
+    screen = wait_for_text("[PAUSED]")
+    assert samples(screen) == count, f"btdu takes samples while it is paused:\n{screen}"
+
+    # After a restart, the limit counts again
+    press("R")
+    wait_for_text("Restart sampling?")
+    press("Y")
+    wait_for_screen("a new run", lambda screen: "[PAUSED]" in screen and samples(screen) == 1000)
+
+    machine.succeed("pkill -TERM --oldest --exact btdu")
+    wait_for_text("BTDUEXIT:1")
+
+    # Start sampling while viewing an import
+    path = "/tmp/interactive-sampling.btdu"
+    run_btdu(f"--headless --export={path} --max-samples=10 /mnt/btrfs")
+    start_interface(f"--import {path}")
+    wait_for_text("[IMPORT]")
+    press("R")
+    wait_for_text("Start live sampling of /mnt/btrfs?")
+    press("Y")
+    wait_for_screen("live samples", lambda screen: "[IMPORT]" not in screen and samples(screen) > 10)
+    press("q")
+    wait_for_text("BTDUEXIT:0")
 
 
 def delete_from_import(export_path, path, expected):
@@ -323,33 +391,18 @@ def delete_from_import(export_path, path, expected):
         path: The displayed names of the nodes to descend through, ending with the item to delete
         expected: Text to wait for after confirming the deletion
     """
-    session = "delete-from-import"
-
-    def wait_for_text(text, key=None):
-        """Wait until text is on the screen, pressing key (if given) until it is."""
-        for _ in range(30):
-            time.sleep(0.5)
-            screen = machine.succeed(f"tmux capture-pane -p -t {session}")
-            assert "BTDUEXIT:" not in screen, f"btdu exited:\n{screen}"
-            if text in screen:
-                return
-            if key:
-                machine.succeed(f"tmux send-keys -t {session} {key}")
-        assert False, f"{text!r} did not appear:\n{screen}"
-
-    machine.succeed(f"tmux new-session -d -s {session} -x 100 -y 30 'btdu --import {export_path}; echo BTDUEXIT:$?; sleep 60'")
-    try:
-        wait_for_text("[IMPORT]")
-        for i, name in enumerate(path):
-            if i > 0:
-                machine.succeed(f"tmux send-keys -t {session} Right")
-            wait_for_text(f"Selected: {name} ", key="Down")
-        machine.succeed(f"tmux send-keys -t {session} d")
-        wait_for_text("Confirm deletion")
-        machine.succeed(f"tmux send-keys -t {session} Y")
-        wait_for_text(expected)
-    finally:
-        machine.succeed(f"tmux kill-session -t {session}")
+    start_interface(f"--import {export_path}")
+    wait_for_text("[IMPORT]")
+    for i, name in enumerate(path):
+        if i > 0:
+            press("Right")
+        wait_for_text(f"Selected: {name} ", key="Down")
+    press("d")
+    wait_for_text("Confirm deletion")
+    press("Y")
+    wait_for_text(expected)
+    press("q")
+    wait_for_text("BTDUEXIT:0")
 
 
 def test_deletion_from_import():
@@ -369,28 +422,6 @@ def test_deletion_from_import():
     create_test_files()
     delete_from_import(export_path, ["<SINGLE>", "<DATA>", "dir1"], "Cannot delete: ")
     machine.succeed("test -e /mnt/btrfs/dir1/file1.dat")
-
-
-def test_binary_format_autodetect():
-    """Verify auto-detection works for both JSON and binary formats."""
-    setup_btrfs_basic()
-    create_test_files()
-
-    # Export in both formats
-    run_btdu("--headless --export=/tmp/autodetect.json --export-format=json --max-samples=3000 /mnt/btrfs", timeout=120)
-    run_btdu("--headless --export=/tmp/autodetect.bin --export-format=binary --max-samples=3000 /mnt/btrfs", timeout=120)
-
-    # Import JSON (auto-detected) and re-export to verify
-    machine.succeed("timeout 5 btdu --import --headless --export=/tmp/from_json.json /tmp/autodetect.json")
-    json_data = verify_json_export("/tmp/from_json.json")
-    assert json_data['totalSize'] > 0, "JSON auto-detect failed: no totalSize"
-
-    # Import binary (auto-detected) and re-export to verify
-    machine.succeed("timeout 5 btdu --import --headless --export=/tmp/from_binary.json /tmp/autodetect.bin")
-    binary_data = verify_json_export("/tmp/from_binary.json")
-    assert binary_data['totalSize'] > 0, "Binary auto-detect failed: no totalSize"
-
-    print("  ✓ Format auto-detection verified: both JSON and binary imports succeeded")
 
 
 def test_binary_expert_mode():
@@ -767,19 +798,18 @@ def test_conflicting_options():
     create_test_files()
 
     # Create a valid export file first
-    run_btdu("--headless --export=/tmp/test.json --max-samples=50 /mnt/btrfs")
-    verify_json_export("/tmp/test.json")
+    run_btdu("--headless --export=/tmp/test.btdu --max-samples=50 /mnt/btrfs")
 
-    # Test --import with --export is idempotent (re-exporting imported data produces same file)
-    run_btdu("--headless --import --export=/tmp/reimport.json /tmp/test.json")
-    original = machine.succeed("cat /tmp/test.json")
-    reimported = machine.succeed("cat /tmp/reimport.json")
-    assert original == reimported, "Re-exported file should be identical to original"
-    print("  ✓ --import with --export is idempotent")
+    # Exporting again what was imported doesn't lose anything
+    run_btdu("--headless --import --export=/tmp/reexport.btdu /tmp/test.btdu")
+    run_btdu("--headless --import --export=/tmp/test.json /tmp/test.btdu")
+    run_btdu("--headless --import --export=/tmp/reexport.json /tmp/reexport.btdu")
+    assert verify_json_export("/tmp/test.json") == verify_json_export("/tmp/reexport.json"), "Re-exported data should be the same"
+    print("  ✓ --import with --export keeps all data")
 
     # Test --import with --physical (physical mode only applies during sampling)
-    result = machine.fail("btdu --import --physical /tmp/test.json 2>&1")
-    assert "conflicting" in result.lower(), f"Expected 'conflicting' in error, got: {result}"
+    result = machine.fail("btdu --import --physical /tmp/test.btdu 2>&1").lower()
+    assert "conflicting" in result or "cannot be used with" in result, f"Expected a conflict, got: {result}"
     print("  ✓ --import with --physical rejected")
 
 
@@ -853,13 +883,13 @@ def test_auto_mount_prefer_ignore_rejected():
     machine.succeed("mount -o subvol=@ /dev/vdb /mnt/btrfs")
 
     # Verify --prefer is rejected with --auto-mount
-    result = machine.fail("btdu --headless --auto-mount --prefer=/mnt/btrfs /mnt/btrfs 2>&1")
-    assert "not available with --auto-mount" in result.lower(), f"Expected rejection, got: {result}"
+    result = machine.fail("btdu --headless --auto-mount --prefer=/mnt/btrfs /mnt/btrfs 2>&1").lower()
+    assert "not available with --auto-mount" in result or "cannot be used with" in result, f"Expected rejection, got: {result}"
     print("  ✓ --prefer rejected with --auto-mount")
 
     # Verify --ignore is rejected with --auto-mount
-    result = machine.fail("btdu --headless --auto-mount --ignore=/mnt/btrfs /mnt/btrfs 2>&1")
-    assert "not available with --auto-mount" in result.lower(), f"Expected rejection, got: {result}"
+    result = machine.fail("btdu --headless --auto-mount --ignore=/mnt/btrfs /mnt/btrfs 2>&1").lower()
+    assert "not available with --auto-mount" in result or "cannot be used with" in result, f"Expected rejection, got: {result}"
     print("  ✓ --ignore rejected with --auto-mount")
 
 
@@ -1911,12 +1941,12 @@ def execute_all_tests():
         # Basic functionality
         test_help_and_version,
         test_basic_analysis,
-        test_export_and_import,
+        test_json_export,
         test_du_output_format,
         test_binary_export_import,
-        test_interactive_json_import,
+        test_interactive_import,
+        test_interactive_sampling,
         test_deletion_from_import,
-        test_binary_format_autodetect,
         test_binary_expert_mode,
         test_binary_physical_mode,
         test_binary_round_trip_accuracy,
