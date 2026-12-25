@@ -501,7 +501,7 @@ def test_deletion_while_sampling():
     press("D")
     wait_for_text("- except /mnt/btrfs/marked/kept")
     press("Y")
-    wait_for_text("Deleted 1 item.")
+    wait_for_text("Deleted the marked items.")
     assert exists("marked/kept") and not exists("marked/file")
 
     # Now without a pause

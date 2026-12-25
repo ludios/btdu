@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use crate::comparison::{Datasets, Item};
 use crate::dataset::{Main, Totals, TreeNodeId};
 use crate::deletion::{Deletion, Plan, Target};
+use crate::estimate::Estimate;
 use crate::mount::open_top_level;
 use crate::names::{is_special, print_name};
 use crate::options::ExportFormat;
@@ -20,7 +21,7 @@ use crate::rules::{PathRule, RuleKind};
 use crate::samples::SampleType;
 use crate::terminal::Key;
 
-use targets::{marked_targets, selected_target};
+use targets::{count_freed, marked_targets, selected_target};
 
 mod draw;
 mod explain;
@@ -60,8 +61,8 @@ enum Popup {
     /// Asks whether to delete files.
     Delete {
         plan: Plan,
-        /// Whether these are the marked items, and not only the selected one.
-        are_marked: bool,
+        /// How many bytes this frees, if that is known.
+        freed: Option<Estimate>,
         /// What to say after it.
         success: String,
     },
@@ -517,8 +518,14 @@ impl Browser {
         data.start_rebuild();
     }
 
-    /// Asks whether to delete files. `are_marked` and `success` are as in [`Popup::Delete`].
-    fn ask_to_delete(&mut self, data: &Datasets, targets: Vec<Target>, are_marked: bool, success: String) {
+    /// Asks whether to delete files. `success` is what to say after it.
+    fn ask_to_delete(&mut self, data: &Datasets, targets: Vec<Target>, success: String) {
+        let all_samples = data.main.total_samples();
+        let mut freed = None;
+        if data.main.expert && all_samples > 0 {
+            let samples = Estimate::new(all_samples as f64, count_freed(&data.main, &targets) as f64);
+            freed = Some(samples.times(data.main.total_size as f64 / all_samples as f64));
+        }
         let fs_path = Path::new(OsStr::from_bytes(&data.main.fs_path));
         let plan = if data.main.fs_id == [0; 16] {
             Err("the export doesn't say which filesystem it is from".to_string())
@@ -526,7 +533,7 @@ impl Browser {
             open_top_level(fs_path, data.main.fs_id).and_then(|root| Plan::new(root, targets))
         };
         match plan {
-            Ok(plan)   => self.popup = Some(Popup::Delete { plan, are_marked, success }),
+            Ok(plan)   => self.popup = Some(Popup::Delete { plan, freed, success }),
             Err(error) => self.show_message(format!("Cannot delete: {error}")),
         }
     }
@@ -542,7 +549,7 @@ impl Browser {
         }
         let name = printed_name(data.name(item));
         match selected_target(data, item) {
-            Some(target) => self.ask_to_delete(data, vec![target], false, format!("Deleted {name}.")),
+            Some(target) => self.ask_to_delete(data, vec![target], format!("Deleted {name}.")),
             None         => self.show_message(format!("Cannot delete special node {name}.")),
         }
     }
@@ -553,9 +560,7 @@ impl Browser {
             Ok(targets) if targets.is_empty() => self.show_message("No marks"),
             Ok(targets) => {
                 self.show_marks(data);
-                let plural = if targets.len() == 1 { "" } else { "s" };
-                let success = format!("Deleted {} item{plural}.", targets.len());
-                self.ask_to_delete(data, targets, true, success);
+                self.ask_to_delete(data, targets, "Deleted the marked items.".to_string());
             }
         }
     }

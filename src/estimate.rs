@@ -34,6 +34,11 @@ impl Estimate {
         }
     }
 
+    /// The estimate in another unit, of which `factor` make one of this.
+    pub fn times(self, factor: f64) -> Estimate {
+        Estimate { low: self.low * factor, center: self.center * factor, high: self.high * factor }
+    }
+
     /// The number after the ± sign.
     pub fn half_width(&self) -> f64 {
         (self.high - self.low) / 2.0

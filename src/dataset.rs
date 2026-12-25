@@ -541,6 +541,14 @@ impl<D> Dataset<D> {
         &self.group_paths[group.path_range()]
     }
 
+    /// How many samples are of data that only files use for which `is_chosen` is true. It gets the
+    /// names that lead to a file from the root of the filesystem.
+    pub fn count_exclusive(&self, is_chosen: impl Fn(&[&[u8]]) -> bool) -> u64 {
+        let are_chosen =
+            |group: &&Group<D>| self.group_paths(group).iter().all(|&path| is_chosen(&self.paths.names(path)));
+        self.groups.iter().filter(are_chosen).map(|group| group.data.samples).sum()
+    }
+
     /// How many groups have a file, and how many samples they have in total. Without --expert, only
     /// the groups that it represents count.
     pub fn groups_and_samples_at(&self, node: TreeNodeId<D>) -> (usize, u64) {

@@ -487,15 +487,16 @@ fn files_are_deleted_once_the_user_agrees() {
     session.browser.refresh(&session.data);
     let path = files.0.to_str().unwrap();
     let plan = || files.plan(vec![target("b", &["b/y/2"]), target("c", &[])]).unwrap();
-    let ask = |session: &mut Session, are_marked| {
-        session.browser.popup = Some(Popup::Delete { plan: plan(), are_marked, success: "Deleted 2 items.".to_string() });
+    let ask = |session: &mut Session| {
+        let freed = Some(Estimate { low: 1000.0, center: 2500.0, high: 5000.0 });
+        session.browser.popup = Some(Popup::Delete { plan: plan(), freed, success: "Deleted.".to_string() });
     };
-    ask(&mut session, false);
+    ask(&mut session);
     let screen = session.draw(150, 40);
     for text in [
         format!("- {path}/b/ "), format!("  - except {path}/b/y/2 "), format!("- {path}/c "),
         "Warning: This will delete all files in the directories above,".to_string(),
-        "This will free ~".to_string(), "Press [⇧ Shift]+[Y] to confirm,".to_string(),
+        "This will free ~2.500 KB (±2.000 KB).".to_string(), "Press [⇧ Shift]+[Y] to confirm,".to_string(),
     ] {
         assert!(screen.contains(&text), "{text}:\n{screen}");
     }
@@ -503,15 +504,15 @@ fn files_are_deleted_once_the_user_agrees() {
     assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
 
     // An answer counts only if the question is on the screen
-    ask(&mut session, true);
+    ask(&mut session);
     session.press("Y");
     assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
-    ask(&mut session, true);
+    ask(&mut session);
     assert!(session.draw(60, 10).starts_with("Window too small\n"));
     session.press("Y");
     assert_eq!((session.message(), files.list().len()), ("Delete operation cancelled.", 8));
 
-    ask(&mut session, true);
+    ask(&mut session);
     session.draw(150, 40);
     session.press("Y");
     assert!(session.browser.is_deleting());
@@ -519,7 +520,7 @@ fn files_are_deleted_once_the_user_agrees() {
     while !session.browser.finish_deletion(&mut session.data) {
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!((session.message(), session.browser.is_deleting()), ("Deleted 2 items.", false));
+    assert_eq!((session.message(), session.browser.is_deleting()), ("Deleted.", false));
     assert_eq!(Vec::from_iter(files.list()), ["a", "b", "b/y", "b/y/2"]);
     assert_eq!(session.state(), "/: \0DELETED >a b");
     session.press("End Right Right");
@@ -538,7 +539,7 @@ fn a_question_about_many_files_fits_on_the_screen() {
         for count in [1, 2, 3, 10, 40] {
             let targets = names[..count].iter().map(|name| target(name, &[])).chain([target("directory", &[])]);
             let plan = files.plan(targets.collect()).unwrap();
-            session.browser.popup = Some(Popup::Delete { plan, are_marked: false, success: String::new() });
+            session.browser.popup = Some(Popup::Delete { plan, freed: Some(Estimate::exact(1.0)), success: String::new() });
             let screen = session.draw(80, height);
             assert!(screen.contains("to confirm"), "{screen}");
             let shown = screen.matches("║  - /mnt/").count();

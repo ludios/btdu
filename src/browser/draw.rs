@@ -871,9 +871,9 @@ impl Browser {
         wand.end_line();
     }
 
-    /// Asks whether to delete files. `subject` is what they are in the tree, and `height` is that of
-    /// the screen.
-    fn draw_plan(data: &Datasets, wand: &mut Wand, plan: &Plan, subject: Option<Subject>, height: i32) {
+    /// Asks whether to delete files. `freed` is as in [`Popup::Delete`], and `height` is that of the
+    /// screen.
+    fn draw_plan(data: &Datasets, wand: &mut Wand, plan: &Plan, freed: Option<Estimate>, height: i32) {
         let main = &data.main;
         let print = |path: &[Vec<u8>]| String::from_utf8_lossy(&main.absolute_path(&print_path(path))).into_owned();
         wand.write_markup("Are you sure you want to delete:\n\n");
@@ -905,16 +905,10 @@ impl Browser {
                  including those not yet discovered by btdu.\n\n",
             );
         }
-        if let Some(subject) = subject.filter(|_| main.expert) {
-            let totals = subject_totals(data, subject);
-            let all_samples = main.samples_in_tree() as f64;
-            if all_samples > 0.0 {
-                let estimate = Estimate::new(all_samples, totals.get(SampleType::Exclusive).samples as f64);
-                let size = |samples| human_size(samples * main.total_size as f64 / all_samples);
-                wand.write("This will free ~");
-                wand.write_bold(&size(estimate.center));
-                wand.write_markup(&format!(" (±{}).\n\n", size(estimate.half_width())));
-            }
+        if let Some(freed) = freed {
+            wand.write("This will free ~");
+            wand.write_bold(&human_size(freed.center));
+            wand.write_markup(&format!(" (±{}).\n\n", human_size(freed.half_width())));
         }
         wand.write_markup(CONFIRM);
     }
@@ -940,10 +934,7 @@ impl Browser {
                 }
                 wand.write_markup("\n\nPress Shift+Y to confirm, any other key to cancel.");
             }
-            Popup::Delete { plan, are_marked, .. } => {
-                let subject = if *are_marked { Some(Subject::Marks) } else { self.selected().map(Subject::Item) };
-                Self::draw_plan(data, wand, plan, subject, height);
-            }
+            Popup::Delete { plan, freed, .. } => Self::draw_plan(data, wand, plan, *freed, height),
             Popup::Deletion { deletion, .. } => {
                 let Status { path, step } = deletion.seen();
                 wand.write_markup(match step {

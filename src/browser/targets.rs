@@ -1,6 +1,6 @@
 //! Finds out which files the user wants to delete.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use super::{contains_files, file_names};
 use crate::comparison::{Datasets, Item};
@@ -88,10 +88,22 @@ pub fn marked_targets(data: &Dataset<Main>) -> Result<Vec<Target>, Vec<u8>> {
     Ok(targets)
 }
 
+/// How many samples are of data that nothing uses any more once the targets are deleted.
+pub fn count_freed(data: &Dataset<Main>, targets: &[Target]) -> u64 {
+    // The deepest of these around a path decides about it
+    let mut decisions = HashMap::new();
+    for target in targets {
+        decisions.extend(target.exceptions.iter().map(|path| (path.iter().map(Vec::as_slice).collect::<Vec<_>>(), false)));
+        decisions.insert(target.path.iter().map(Vec::as_slice).collect(), true);
+    }
+    data.count_exclusive(|path| (1..=path.len()).rev().find_map(|length| decisions.get(&path[..length])) == Some(&true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::dataset::tests::sample;
+    use crate::deletion::tests::target;
 
     fn names(path: &str) -> impl Iterator<Item = &[u8]> {
         path.split('/').map(str::as_bytes)
@@ -153,6 +165,26 @@ mod tests {
         assert_eq!(targets(&[(&single_b, true), (&raid, true), (&raid_b, false)]).unwrap(), ["a (a/b)"]);
         // An exception also protects what is in it
         assert_eq!(targets(&[(&single, true), (&single_b, false), (&raid_c, true)]).unwrap(), ["a (a/b)"]);
+    }
+
+    #[test]
+    fn data_is_freed_if_everything_that_uses_it_is_deleted() {
+        let mut data = Dataset::new();
+        for (number, (root, paths)) in [
+            ("\0SINGLE/\0DATA", &["a/x"][..]),
+            ("\0RAID1/\0DATA",  &["a/x", "b"]),
+            ("\0DUP/\0DATA",    &["a/x", "a/y"]),
+            ("\0SINGLE/\0DATA", &["a/b/x"]),
+            ("\0SINGLE/\0DATA", &["a/b/c/x"]),
+            ("\0SINGLE",        &["\0UNUSED"]),
+        ].into_iter().enumerate() {
+            sample(&mut data, root, paths, number as u64, &[]);
+        }
+        assert_eq!(count_freed(&data, &[target("a", &[])]), 4);
+        assert_eq!(count_freed(&data, &[target("a", &["a/b"])]), 2);
+        assert_eq!(count_freed(&data, &[target("a", &["a/b"]), target("a/b/c", &[])]), 3);
+        assert_eq!(count_freed(&data, &[target("b", &[])]), 0);
+        assert_eq!(count_freed(&data, &[target("b", &[]), target("a/x", &[])]), 2);
     }
 
     #[test]
