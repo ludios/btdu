@@ -1,0 +1,62 @@
+ Represented  Distributed   Exclusive     Shared     Path
+ ~53.69 GB   ~53.69 GB   ~53.69 GB   ~65.96 GB   /mnt/btdu test
+ ~53.30 GB   ~53.30 GB   ~53.30 GB   ~65.57 GB   ├── <SINGLE>
+ ~52.15 GB   ~52.15 GB   ~52.15 GB   ~64.42 GB   │   ├── <DATA>
+ ~33.75 GB   ~33.55 GB   ~32.98 GB   ~34.13 GB   │   │   ├── a-very-long-directory-name-that-does-not-fit
+ ~32.98 GB   ~32.79 GB   ~32.60 GB   ~32.98 GB   │   │   │   ├── node_modules
+ ~30.68 GB   ~30.68 GB   ~30.68 GB   ~30.68 GB   │   │   │   │   ├── tab	here
+ ~1.917 GB   ~1.726 GB   ~1.534 GB   ~1.917 GB   │   │   │   │   ├── b
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │   │   └── nl
+x
+ ~767.0 MB   ~575.2 MB   ~383.5 MB   ~767.0 MB   │   │   │   └── 😀.txt
+ ~9.587 GB   ~9.204 GB   ~8.820 GB   ~16.87 GB   │   │   ├── .git subvolume 0
+ ~8.437 GB   ~8.437 GB   ~8.437 GB   ~15.72 GB   │   │   │   ├── deleted
+ ~6.903 GB   ~6.903 GB   ~6.903 GB   ~13.81 GB   │   │   │   │   ├── a
+ ~6.903 GB   ~6.903 GB   ~6.903 GB   ~13.81 GB   │   │   │   │   │   └── nl
+x
+ ~767.0 MB   ~767.0 MB   ~767.0 MB   ~767.0 MB   │   │   │   │   ├── another-very-long-directory-name-that-does-not-fit
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~767.0 MB   │   │   │   │   ├── <b>&amp;
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~767.0 MB   │   │   │   │   │   └── big.iso
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │   │   └── deleted
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │   │       └── 10
+ ~767.0 MB   ~383.5 MB   ~  0.0   B   ~767.0 MB   │   │   │   ├── 1
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │   └── <NO_PATH>
+ ~2.301 GB   ~3.451 GB   ~2.301 GB   ~5.369 GB   │   │   ├── README.md
+ ~1.150 GB   ~1.150 GB   ~1.150 GB   ~1.150 GB   │   │   │   ├── é
+ ~1.150 GB   ~1.150 GB   ~1.150 GB   ~1.150 GB   │   │   │   │   └── .git
+ ~767.0 MB   ~767.0 MB   ~767.0 MB   ~1.534 GB   │   │   │   ├── src
+ ~767.0 MB   ~767.0 MB   ~767.0 MB   ~1.534 GB   │   │   │   │   └── 1
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │   └── README.md
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │       └── ~
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │           └── 日本語
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │               └── 10
+ ~2.301 GB   ~1.534 GB   ~383.5 MB   ~2.684 GB   │   │   ├── lib
+ ~1.917 GB   ~1.150 GB   ~  0.0   B   ~2.301 GB   │   │   │   ├── big.iso
+ ~1.917 GB   ~1.150 GB   ~  0.0   B   ~2.301 GB   │   │   │   │   └── tab	here
+ ~1.917 GB   ~1.150 GB   ~  0.0   B   ~2.301 GB   │   │   │   │       └── ~
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │   └── node_modules
+ ~1.917 GB   ~1.917 GB   ~1.917 GB   ~1.917 GB   │   │   ├── <ERROR>
+ ~1.150 GB   ~1.150 GB   ~1.150 GB   ~1.150 GB   │   │   │   ├── open
+ ~1.150 GB   ~1.150 GB   ~1.150 GB   ~1.150 GB   │   │   │   │   └── ENOENT
+ ~1.150 GB   ~1.150 GB   ~1.150 GB   ~1.150 GB   │   │   │   │       └── mnt
+ ~1.150 GB   ~1.150 GB   ~1.150 GB   ~1.150 GB   │   │   │   │           └── x
+ ~767.0 MB   ~767.0 MB   ~767.0 MB   ~767.0 MB   │   │   │   └── ino paths
+ ~767.0 MB   ~767.0 MB   ~767.0 MB   ~767.0 MB   │   │   │       └── EACCES
+ ~1.534 GB   ~1.726 GB   ~1.150 GB   ~2.684 GB   │   │   ├── � subvolume 1
+ ~767.0 MB   ~575.2 MB   ~383.5 MB   ~767.0 MB   │   │   │   ├── src
+ ~767.0 MB   ~575.2 MB   ~383.5 MB   ~767.0 MB   │   │   │   │   └── nl
+x
+ ~767.0 MB   ~575.2 MB   ~383.5 MB   ~767.0 MB   │   │   │   │       └── a b
+ ~383.5 MB   ~767.0 MB   ~383.5 MB   ~1.150 GB   │   │   │   ├── _
+ ~383.5 MB   ~767.0 MB   ~383.5 MB   ~1.150 GB   │   │   │   │   └── src
+ ~383.5 MB   ~191.7 MB   ~  0.0   B   ~383.5 MB   │   │   │   └── a-very-long-directory-name-that-does-not-fit
+ ~383.5 MB   ~191.7 MB   ~  0.0   B   ~383.5 MB   │   │   │       └── 2
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   ├── <TREE_300>
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │   └── a
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   │       └── back\slash
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │   └── <UNREACHABLE>
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │       └── a-very-long-directory-name-that-does-not-fit
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │           └── node_modules
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   │   │               └── b
+ ~1.150 GB   ~1.150 GB   ~1.150 GB   ~1.150 GB   │   └── <METADATA>
+ ~383.5 MB   ~383.5 MB   ~383.5 MB   ~383.5 MB   └── <UNALLOCATED>

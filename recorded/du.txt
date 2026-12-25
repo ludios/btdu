@@ -1,0 +1,69 @@
+748983	/mnt/btdu test/<UNALLOCATED>
+2246949	/mnt/btdu test/<SINGLE>/<METADATA>
+748983	/mnt/btdu test/<SINGLE>/<DATA>/<UNREACHABLE>/a-very-long-directory-name-that-does-not-fit/node_modules/b
+748983	/mnt/btdu test/<SINGLE>/<DATA>/<UNREACHABLE>/a-very-long-directory-name-that-does-not-fit/node_modules
+748983	/mnt/btdu test/<SINGLE>/<DATA>/<UNREACHABLE>/a-very-long-directory-name-that-does-not-fit
+748983	/mnt/btdu test/<SINGLE>/<DATA>/<UNREACHABLE>
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/README.md/src/1
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/README.md/src
+2246949	/mnt/btdu test/<SINGLE>/<DATA>/README.md/eÃÅ/.git
+2246949	/mnt/btdu test/<SINGLE>/<DATA>/README.md/eÃÅ
+748983	/mnt/btdu test/<SINGLE>/<DATA>/README.md/README.md/~/Êó•Êú¨Ë™û/10
+748983	/mnt/btdu test/<SINGLE>/<DATA>/README.md/README.md/~/Êó•Êú¨Ë™û
+748983	/mnt/btdu test/<SINGLE>/<DATA>/README.md/README.md/~
+748983	/mnt/btdu test/<SINGLE>/<DATA>/README.md/README.md
+0	/mnt/btdu test/<SINGLE>/<DATA>/README.md/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/star*
+0	/mnt/btdu test/<SINGLE>/<DATA>/README.md/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+0	/mnt/btdu test/<SINGLE>/<DATA>/README.md/a-b
+4493898	/mnt/btdu test/<SINGLE>/<DATA>/README.md
+748983	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit/node_modules/nl
+x
+59918629	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit/node_modules/tab	here
+3744915	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit/node_modules/b
+64412526	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit/node_modules
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit/üòÄ.txt
+0	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit/10/node_modules
+0	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit/10
+65910492	/mnt/btdu test/<SINGLE>/<DATA>/a-very-long-directory-name-that-does-not-fit
+748983	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/_/src
+748983	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/_
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/src/nl
+x/a b
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/src/nl
+x
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/src
+748983	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/a-very-long-directory-name-that-does-not-fit/2
+748983	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/a-very-long-directory-name-that-does-not-fit
+0	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/a/node_modules
+0	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1/a
+2995932	/mnt/btdu test/<SINGLE>/<DATA>/√ subvolume 1
+3744915	/mnt/btdu test/<SINGLE>/<DATA>/lib/big.iso/tab	here/~
+3744915	/mnt/btdu test/<SINGLE>/<DATA>/lib/big.iso/tab	here
+3744915	/mnt/btdu test/<SINGLE>/<DATA>/lib/big.iso
+748983	/mnt/btdu test/<SINGLE>/<DATA>/lib/node_modules
+4493898	/mnt/btdu test/<SINGLE>/<DATA>/lib
+2246949	/mnt/btdu test/<SINGLE>/<DATA>/<ERROR>/open/ENOENT/mnt/x
+2246949	/mnt/btdu test/<SINGLE>/<DATA>/<ERROR>/open/ENOENT/mnt
+2246949	/mnt/btdu test/<SINGLE>/<DATA>/<ERROR>/open/ENOENT
+2246949	/mnt/btdu test/<SINGLE>/<DATA>/<ERROR>/open
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/<ERROR>/ino paths/EACCES
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/<ERROR>/ino paths
+3744915	/mnt/btdu test/<SINGLE>/<DATA>/<ERROR>
+748983	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/<NO_PATH>
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted/another-very-long-directory-name-that-does-not-fit
+748983	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted/deleted/10
+748983	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted/deleted
+13481692	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted/a/nl
+x
+13481692	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted/a
+748983	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted/<b>&amp;/big.iso
+748983	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted/<b>&amp;
+16477623	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/deleted
+1497966	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0/1
+18724572	/mnt/btdu test/<SINGLE>/<DATA>/.git subvolume 0
+748983	/mnt/btdu test/<SINGLE>/<DATA>/<TREE_300>/a/back\slash
+748983	/mnt/btdu test/<SINGLE>/<DATA>/<TREE_300>/a
+748983	/mnt/btdu test/<SINGLE>/<DATA>/<TREE_300>
+101861669	/mnt/btdu test/<SINGLE>/<DATA>
+104108618	/mnt/btdu test/<SINGLE>
+104857600	/mnt/btdu test

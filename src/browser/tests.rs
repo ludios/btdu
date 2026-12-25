@@ -7,9 +7,9 @@ use crate::disk_map::{Category, DiskMap, SECTORS};
 use crate::wand::tests::drawn;
 
 /// The interface with something to show.
-struct Session {
-    browser: Browser,
-    data: Datasets,
+pub struct Session {
+    pub browser: Browser,
+    pub data: Datasets,
 }
 
 impl Session {
@@ -34,7 +34,7 @@ impl Session {
     }
 
     /// Presses keys, which are characters or names. Returns the last request.
-    fn press(&mut self, keys: &str) -> Option<Request> {
+    pub fn press(&mut self, keys: &str) -> Option<Request> {
         let mut request = None;
         for name in keys.split_whitespace() {
             let key = match name {
@@ -46,7 +46,9 @@ impl Session {
                 "Down"  => Key::Down,
                 "Left"  => Key::Left,
                 "Right" => Key::Right,
+                "Home"  => Key::Home,
                 "End"   => Key::End,
+                "PageDown" => Key::PageDown,
                 _       => Key::Char(name.parse().unwrap()),
             };
             request = self.browser.handle_key(key, &mut self.data);
@@ -78,7 +80,7 @@ impl Session {
         self.browser.message.as_ref().map_or("", |(text, _)| text)
     }
 
-    fn finish_rebuild(&mut self) {
+    pub fn finish_rebuild(&mut self) {
         while self.data.rebuild_progress().is_some() {
             self.data.continue_rebuild(self.browser.rules());
         }

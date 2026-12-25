@@ -354,7 +354,7 @@
           version = btduCommon.version;
           src = pkgs.lib.fileset.toSource {
             root = ./.;
-            fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ];
+            fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./recorded ./src ];
           };
           meta = btduCommon.meta;
         };

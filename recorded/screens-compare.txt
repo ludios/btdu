@@ -1,0 +1,501 @@
+--- 
+ 0 {r} btdu v0.7.2 @ /mnt/btdu test                                                   [COMPARE]  [IMPORT]
+ 1 ═══{r} Viewing: {br}/{r} {}══════════════════════════════════╦═══{r} {br}/{r} {}════════════════════════════════════════════
+ 2  Welcome to btdu. You are in the hierarchy root; ║{r}    +2.958 GB [    |>>>>] /<SINGLE>              {}
+ 3  results will be arranged according to their     ║    -2.005 GB [ <<<|    ]  <SLACK>
+ 4  block group and profile, and then by path.      ║    -953.1 MB [   <|    ]  <UNALLOCATED>
+ 5                                                  ║{d}                          [and likely more items]{}
+ 6  Use {r}[{br}↑{r}]{} {r}[{br}↓{r}]{} {r}[{br}←{r}]{} {r}[{br}→{r}]{} to navigate, press {r}[{br}?{r}]{} for  ║
+ 7  help.                                           ║
+ 8                                                  ║
+ 9              │         Size         │ Samples    ║
+10  ────────────┼──────────────────────┼────────    ║
+11  {b}Represented{} │ ~{b}53.69 GB{} ±0         │ 140        ║
+12  Distributed │ ~{b}53.69 GB{}            │ 140.000    ║
+13  Exclusive   │ ~{b}53.69 GB{} ±0         │ 140        ║
+14 • • • • • • more - press {r}[{br}i{r}]{} to view  • • • • • •║
+15 ═══{r} Selected: {br}<SINGLE>{r} {}══════════════════════════╣
+16  This node holds samples from chunks in the {b}     {}║
+17  {b}SINGLE profile{}.                                 ║
+18                                                  ║
+19  Press {r}[{br}→{r}]{} to descend into it and view its       ║
+20  contents.                                       ║
+21                                                  ║
+22              │         Size         │ Samples    ║
+23  ────────────┼──────────────────────┼────────    ║
+24  {b}Represented{} │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+25  Distributed │ ~{b}52.60 GB{}            │ 139.000    ║
+26  Exclusive   │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+27  Shared      │ ~{b}64.54 GB{}            │ 171        ║
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║
+29 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  Size metric: {br}represented{r}  Sharing groups: {br}27{r}  Coverage: ~{br}88.6%
+--- Right
+ 1 ═══{r} Viewing: {br}<SINGLE>{r} {}═══════════════════════════╦═══{r} {br}/<SINGLE>{r} {}════════════════════════════════════
+ 2  This node holds samples from chunks in the {b}     {}║{r}    +2.030 GB [    |>>>>] /<DATA>                {}
+ 3  {b}SINGLE profile{}.                                 ║    +927.7 MB [    |>>  ]  <METADATA>
+ 4                                                  ║
+ 5              │         Size         │ Samples    ║
+ 6  ────────────┼──────────────────────┼────────    ║
+ 7  {b}Represented{} │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+ 8  Distributed │ ~{b}52.60 GB{}            │ 139.000    ║
+ 9  Exclusive   │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+10  Shared      │ ~{b}64.54 GB{}            │ 171        ║
+11                                                  ║
+12  Old size:     ~{b}50.35 GB{}                         ║
+13  New size:     ~{b}53.30 GB{}                         ║
+15 ═══{r} Selected: {br}<DATA>{r} {}════════════════════════════╣
+16  This node holds samples from chunks in the {b}DATA {}║
+17  {b}block group{}, which mostly contains file data.   ║
+24  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║
+25  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║
+26  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║
+27  Shared      │ ~{b}63.42 GB{}            │ 168        ║
+--- Right
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═════════════════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═════════════════════════════
+ 2  This node holds samples from chunks in the {b}DATA {}║{r}    +1.917 GB [    |    ] /<ERROR>               {}
+ 3  {b}block group{}, which mostly contains file data.   ║    -62.06 MB [    |    ] /<TREE_300>
+ 4                                                  ║    +383.5 MB [    |    ] /<UNREACHABLE>
+ 5              │         Size         │ Samples    ║    +7.137 GB [    |>   ] /.git subvolume 0
+ 6  ────────────┼──────────────────────┼────────    ║    -11.51 GB [  <<|    ] /README.md
+ 7  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi
+ 8  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║     +0.0   B [    |    ] /another-ver…oes-not-fi
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    -13.96 GB [  <<|    ] /lib
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║    -11.39 GB [  <<|    ] /� subvolume 1
+11                                                  ║{d}                          [and likely more items]{}
+12  Old size:     ~{b}50.12 GB{}                         ║
+13  New size:     ~{b}52.15 GB{}                         ║
+15 ═══{r} Selected: {br}<ERROR>{r} {}═══════════════════════════╣
+16  This node represents sample points for which    ║
+17  btdu encountered an error when attempting to    ║
+18  query them.                                     ║
+19                                                  ║
+20  Children of this node indicate the encountered  ║
+21  error, and may have a more detailed explanation ║
+22  attached.                                       ║
+23                                                  ║
+24              │         Size         │ Samples    ║
+25  ────────────┼──────────────────────┼────────    ║
+26  {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5        ║
+27  Distributed │ ~{b}2.583 GB{}            │   5.000    ║
+--- c
+ 2  This node holds samples from chunks in the {b}DATA {}║    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi
+ 3  {b}block group{}, which mostly contains file data.   ║    +7.137 GB [    |>   ] /.git subvolume 0
+ 4                                                  ║{r}    +1.917 GB [    |    ] /<ERROR>               {}
+ 5              │         Size         │ Samples    ║    +383.5 MB [    |    ] /<UNREACHABLE>
+ 6  ────────────┼──────────────────────┼────────    ║     +0.0   B [    |    ] /another-ver…oes-not-fi
+ 7  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    -62.06 MB [    |    ] /<TREE_300>
+ 8  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║    -11.39 GB [  <<|    ] /� subvolume 1
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    -11.51 GB [  <<|    ] /README.md
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║    -13.96 GB [  <<|    ] /lib
+26  {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5        ║                ╭───────────────────────────────╮
+27  Distributed │ ~{b}2.583 GB{}            │   5.000    ║                │ Sorting by delta (descending) │
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║                ╰───────────────────────────────╯
+--- c
+ 2  This node holds samples from chunks in the {b}DATA {}║    -13.96 GB [  <<|    ] /lib
+ 3  {b}block group{}, which mostly contains file data.   ║    -11.51 GB [  <<|    ] /README.md
+ 4                                                  ║    -11.39 GB [  <<|    ] /� subvolume 1
+ 5              │         Size         │ Samples    ║    -62.06 MB [    |    ] /<TREE_300>
+ 7  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +383.5 MB [    |    ] /<UNREACHABLE>
+ 8  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║{r}    +1.917 GB [    |    ] /<ERROR>               {}
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +7.137 GB [    |>   ] /.git subvolume 0
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi
+26  {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5        ║                 ╭──────────────────────────────╮
+27  Distributed │ ~{b}2.583 GB{}            │   5.000    ║                 │ Sorting by delta (ascending) │
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║                 ╰──────────────────────────────╯
+--- i
+ 1 ═══{r} Details: {br}<DATA>{r} {}════════════════════════════════════════════════════════════════════════════════
+ 2 This node holds samples from chunks in the {b}DATA block group{}, which mostly contains file data.
+ 3 
+ 4             │         Size         │ Samples
+ 5 ────────────┼──────────────────────┼────────
+ 6 {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+ 7 Distributed │ ~{b}51.48 GB{}            │ 136.000
+ 8 Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+ 9 Shared      │ ~{b}63.42 GB{}            │ 168
+10 
+11 Old size:     ~{b}50.12 GB{}
+12 New size:     ~{b}52.15 GB{}
+13 Delta:        {b}+2.030 GB{} (+4.1%)
+14 
+15 Full path: /mnt/btdu test
+16 Average query duration: 0.6017804 seconds
+17 
+18 Latest offsets ({b}represented{} samples):
+19 
+20  n   │   Physical    │   Logical
+21 ─────┼───────────────┼────────────
+22 #135 │ 1:11642904865 │ 42922201885
+23 #134 │ 3:36295301102 │ 22474093200
+24 #133 │ 1:33909476101 │   516994178
+25      │     • • •     │    • • •
+26 
+27 
+28 
+--- Down
+--- Down
+--- q
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═════════════════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═════════════════════════════
+ 2  This node holds samples from chunks in the {b}DATA {}║    -13.96 GB [  <<|    ] /lib
+ 3  {b}block group{}, which mostly contains file data.   ║    -11.51 GB [  <<|    ] /README.md
+ 4                                                  ║    -11.39 GB [  <<|    ] /� subvolume 1
+ 5              │         Size         │ Samples    ║    -62.06 MB [    |    ] /<TREE_300>
+ 6  ────────────┼──────────────────────┼────────    ║     +0.0   B [    |    ] /another-ver…oes-not-fi
+ 7  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +383.5 MB [    |    ] /<UNREACHABLE>
+ 8  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║{r}    +1.917 GB [    |    ] /<ERROR>               {}
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +7.137 GB [    |>   ] /.git subvolume 0
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi
+11                                                  ║{d}                          [and likely more items]{}
+12  Old size:     ~{b}50.12 GB{}                         ║
+13  New size:     ~{b}52.15 GB{}                         ║
+14 • • • • • • more - press {r}[{br}i{r}]{} to view  • • • • • •║
+15 ═══{r} Selected: {br}<ERROR>{r} {}═══════════════════════════╣
+16  This node represents sample points for which    ║
+17  btdu encountered an error when attempting to    ║
+18  query them.                                     ║
+19                                                  ║
+20  Children of this node indicate the encountered  ║
+21  error, and may have a more detailed explanation ║
+22  attached.                                       ║
+23                                                  ║
+24              │         Size         │ Samples    ║
+25  ────────────┼──────────────────────┼────────    ║
+26  {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5        ║
+27  Distributed │ ~{b}2.583 GB{}            │   5.000    ║
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║
+--- Right
+ 1 ═══{r} Viewing: {br}<ERROR>{r} {}════════════════════════════╦═══{r} {br}/<SINGLE>/<DATA>/<ERROR>{r} {}═════════════════════
+ 2  This node represents sample points for which    ║{r}    +767.0 MB [    |>>> ] /ino paths             {}
+ 3  btdu encountered an error when attempting to    ║    +1.150 GB [    |>>>>] /open
+ 4  query them.                                     ║{d}                          [and likely more items]{}
+ 5                                                  ║
+ 6  Children of this node indicate the encountered  ║
+ 7  error, and may have a more detailed explanation ║
+ 8  attached.                                       ║
+ 9                                                  ║
+10              │         Size         │ Samples    ║
+11  ────────────┼──────────────────────┼────────    ║
+12  {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5        ║
+13  Distributed │ ~{b}2.583 GB{}            │   5.000    ║
+15 ═══{r} Selected: {br}ino paths{r} {}═════════════════════════╣
+16              │         Size         │ Samples    ║
+17  ────────────┼──────────────────────┼────────    ║
+18  {b}Represented{} │ ~{b}1.463 GB{} ±1.253 GB  │   2        ║
+19  Distributed │ ~{b}1.463 GB{}            │   2.000    ║
+20  Exclusive   │ ~{b}1.463 GB{} ±1.253 GB  │   2        ║
+21  Shared      │ ~{b}1.463 GB{}            │   2        ║
+22                                                  ║
+23  Old size:     (new)                             ║
+24  New size:     ~{b}767.0 MB{}                         ║
+25  Delta:        {b}+767.0 MB{}                         ║
+26                                                  ║
+27  Average query duration: 0.7340130 seconds       ║
+--- Down
+ 2  This node represents sample points for which    ║    +767.0 MB [    |>>> ] /ino paths
+ 3  btdu encountered an error when attempting to    ║{r}    +1.150 GB [    |>>>>] /open                  {}
+15 ═══{r} Selected: {br}open{r} {}══════════════════════════════╣
+16  btdu failed to open the filesystem root         ║
+17  containing an inode.                            ║
+18                                                  ║
+19  Children of this node indicate the encountered  ║
+20  error code, and may have a more detailed        ║
+21  explanation attached.                           ║
+23              │         Size         │ Samples    ║
+24  ────────────┼──────────────────────┼────────    ║
+25  {b}Represented{} │ ~{b}1.837 GB{} ±1.444 GB  │   3        ║
+26  Distributed │ ~{b}1.837 GB{}            │   3.000    ║
+27  Exclusive   │ ~{b}1.837 GB{} ±1.444 GB  │   3        ║
+--- i
+ 1 ═══{r} Details: {br}<ERROR>{r} {}═══════════════════════════════════════════════════════════════════════════════
+ 2 This node represents sample points for which btdu encountered an error when attempting to query
+ 3 them.
+ 4 
+ 5 Children of this node indicate the encountered error, and may have a more detailed explanation
+ 6 attached.
+ 7 
+ 8             │         Size         │ Samples
+ 9 ────────────┼──────────────────────┼────────
+10 {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5
+11 Distributed │ ~{b}2.583 GB{}            │   5.000
+12 Exclusive   │ ~{b}2.583 GB{} ±1.759 GB  │   5
+13 Shared      │ ~{b}2.583 GB{}            │   5
+14 
+15 Old size:     (new)
+16 New size:     ~{b}1.917 GB{}
+17 Delta:        {b}+1.917 GB{}
+18 
+19 Average query duration: 0.6397524 seconds
+20 
+21 Latest offsets ({b}represented{} samples):
+22 
+23  n   │   Physical    │   Logical
+24 ─────┼───────────────┼────────────
+25 #  4 │ 1:17105148464 │ 25047306490
+26 #  3 │ 1:16070595708 │ 12994711310
+27 #  2 │ 2:45764241247 │ 36790724711
+28      │     • • •     │    • • •
+--- Left
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═════════════════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═════════════════════════════
+ 2  This node holds samples from chunks in the {b}DATA {}║    -13.96 GB [  <<|    ] /lib
+ 3  {b}block group{}, which mostly contains file data.   ║    -11.51 GB [  <<|    ] /README.md
+ 4                                                  ║    -11.39 GB [  <<|    ] /� subvolume 1
+ 5              │         Size         │ Samples    ║    -62.06 MB [    |    ] /<TREE_300>
+ 6  ────────────┼──────────────────────┼────────    ║     +0.0   B [    |    ] /another-ver…oes-not-fi
+ 7  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +383.5 MB [    |    ] /<UNREACHABLE>
+ 8  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║{r}    +1.917 GB [    |    ] /<ERROR>               {}
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +7.137 GB [    |>   ] /.git subvolume 0
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi
+11                                                  ║{d}                          [and likely more items]{}
+12  Old size:     ~{b}50.12 GB{}                         ║
+13  New size:     ~{b}52.15 GB{}                         ║
+14 • • • • • • more - press {r}[{br}i{r}]{} to view  • • • • • •║
+15 ═══{r} Selected: {br}<ERROR>{r} {}═══════════════════════════╣
+16  This node represents sample points for which    ║
+17  btdu encountered an error when attempting to    ║
+18  query them.                                     ║
+19                                                  ║
+20  Children of this node indicate the encountered  ║
+21  error, and may have a more detailed explanation ║
+22  attached.                                       ║
+23                                                  ║
+24              │         Size         │ Samples    ║
+25  ────────────┼──────────────────────┼────────    ║
+26  {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5        ║
+27  Distributed │ ~{b}2.583 GB{}            │   5.000    ║
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║
+--- Left
+ 1 ═══{r} Viewing: {br}<SINGLE>{r} {}═══════════════════════════╦═══{r} {br}/<SINGLE>{r} {}════════════════════════════════════
+ 2  This node holds samples from chunks in the {b}     {}║    +927.7 MB [    |>>  ]  <METADATA>
+ 3  {b}SINGLE profile{}.                                 ║{r}    +2.030 GB [    |>>>>] /<DATA>                {}
+ 4                                                  ║
+ 5              │         Size         │ Samples    ║
+ 6  ────────────┼──────────────────────┼────────    ║
+ 7  {b}Represented{} │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+ 8  Distributed │ ~{b}52.60 GB{}            │ 139.000    ║
+ 9  Exclusive   │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+10  Shared      │ ~{b}64.54 GB{}            │ 171        ║
+11                                                  ║
+12  Old size:     ~{b}50.35 GB{}                         ║
+13  New size:     ~{b}53.30 GB{}                         ║
+15 ═══{r} Selected: {br}<DATA>{r} {}════════════════════════════╣
+16  This node holds samples from chunks in the {b}DATA {}║
+17  {b}block group{}, which mostly contains file data.   ║
+18                                                  ║
+19  Press {r}[{br}→{r}]{} to descend into it and view its       ║
+20  contents.                                       ║
+21                                                  ║
+22              │         Size         │ Samples    ║
+23  ────────────┼──────────────────────┼────────    ║
+24  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║
+25  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║
+26  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║
+27  Shared      │ ~{b}63.42 GB{}            │ 168        ║
+--- Down
+--- Down
+--- Right
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═════════════════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═════════════════════════════
+ 2  This node holds samples from chunks in the {b}DATA {}║    -13.96 GB [  <<|    ] /lib
+ 3  {b}block group{}, which mostly contains file data.   ║    -11.51 GB [  <<|    ] /README.md
+ 4                                                  ║    -11.39 GB [  <<|    ] /� subvolume 1
+ 5              │         Size         │ Samples    ║    -62.06 MB [    |    ] /<TREE_300>
+ 6  ────────────┼──────────────────────┼────────    ║     +0.0   B [    |    ] /another-ver…oes-not-fi
+ 7  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +383.5 MB [    |    ] /<UNREACHABLE>
+ 8  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║{r}    +1.917 GB [    |    ] /<ERROR>               {}
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║    +7.137 GB [    |>   ] /.git subvolume 0
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi
+11                                                  ║{d}                          [and likely more items]{}
+12  Old size:     ~{b}50.12 GB{}                         ║
+13  New size:     ~{b}52.15 GB{}                         ║
+15 ═══{r} Selected: {br}<ERROR>{r} {}═══════════════════════════╣
+16  This node represents sample points for which    ║
+17  btdu encountered an error when attempting to    ║
+18  query them.                                     ║
+19                                                  ║
+20  Children of this node indicate the encountered  ║
+21  error, and may have a more detailed explanation ║
+22  attached.                                       ║
+23                                                  ║
+24              │         Size         │ Samples    ║
+25  ────────────┼──────────────────────┼────────    ║
+26  {b}Represented{} │ ~{b}2.583 GB{} ±1.759 GB  │   5        ║
+27  Distributed │ ~{b}2.583 GB{}            │   5.000    ║
+--- Down
+ 8  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║    +1.917 GB [    |    ] /<ERROR>
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║{r}    +7.137 GB [    |>   ] /.git subvolume 0      {}
+15 ═══{r} Selected: {br}.git subvolume 0{r} {}══════════════════╣
+16              │         Size         │ Samples    ║
+17  ────────────┼──────────────────────┼────────    ║
+18  {b}Represented{} │ ~{b}10.05 GB{} ±3.392 GB  │  25        ║
+19  Distributed │ ~{b}9.675 GB{}            │  24.000    ║
+20  Exclusive   │ ~{b}9.301 GB{} ±3.286 GB  │  23        ║
+21  Shared      │ ~{b}17.14 GB{}            │  44        ║
+22                                                  ║
+23  Old size:     ~{b}2.450 GB{}                         ║
+24  New size:     ~{b}9.587 GB{}                         ║
+25  Delta:        {b}+7.137 GB{} (+291.2%)               ║
+26                                                  ║
+27  Full path: /mnt/btdu test/.git subvolume 0      ║
+--- Space
+ 0 {r} ? in 1 marked item                                                             [COMPARE]  [IMPORT]
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║+   +7.137 GB [    |>   ] /.git subvolume 0
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║{r}    +29.51 GB [    |>>>>] /a-very-long…oes-not-fi{}
+15 ═══{r} Selected: {br}a-very-long-directory-name-tha…{r} {}═══╣
+18  {b}Represented{} │ ~{b}33.56 GB{} ±4.243 GB  │  88        ║
+19  Distributed │ ~{b}33.38 GB{}            │  87.500    ║
+20  Exclusive   │ ~{b}32.82 GB{} ±4.274 GB  │  86        ║
+21  Shared      │ ~{b}33.94 GB{}            │  89        ║
+23  Old size:     ~{b}4.233 GB{}                         ║
+24  New size:     ~{b}33.75 GB{}                         ║
+25  Delta:        {b}+29.51 GB{} (+697.3%)               ║
+27  Full path: /mnt/btdu test/a-very-long-directory-║
+--- P
+ 0 {r} ~9.301 GB (±3.286 GB) in 1 marked item                                         [COMPARE]  [IMPORT]
+ 3  {b}block group{}, which mostly contains file data.   ║    -13.33 GB [  <<|    ] /� subvolume 1
+ 4                                                  ║    -11.51 GB [  <<|    ] /README.md
+ 9  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║+   +8.696 GB [    |>   ] /.git subvolume 0
+10  Shared      │ ~{b}63.42 GB{}            │ 168        ║{r}P   +29.90 GB [    |>>>>] /a-very-long…oes-not-fi{}
+18  {b}Represented{} │ ~{b}33.94 GB{} ±4.227 GB  │  89        ║
+24  New size:     ~{b}34.13 GB{}                         ║
+25  Delta:        {b}+29.90 GB{} (+706.4%)               ║
+--- i
+ 1 ═══{r} Details: {br}<DATA>{r} {}════════════════════════════════════════════════════════════════════════════════
+ 2 This node holds samples from chunks in the {b}DATA block group{}, which mostly contains file data.
+ 3 
+ 4             │         Size         │ Samples
+ 5 ────────────┼──────────────────────┼────────
+ 6 {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+ 7 Distributed │ ~{b}51.48 GB{}            │ 136.000
+ 8 Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+ 9 Shared      │ ~{b}63.42 GB{}            │ 168
+10 
+11 Old size:     ~{b}50.12 GB{}
+12 New size:     ~{b}52.15 GB{}
+13 Delta:        {b}+2.030 GB{} (+4.1%)
+14 
+15 Full path: /mnt/btdu test
+16 Average query duration: 0.6017804 seconds
+17 
+18 Latest offsets ({b}represented{} samples):
+19 
+20  n   │   Physical    │   Logical
+21 ─────┼───────────────┼────────────
+22 #135 │ 1:11642904865 │ 42922201885
+23 #134 │ 3:36295301102 │ 22474093200
+24 #133 │ 1:33909476101 │   516994178
+25      │     • • •     │    • • •
+26 
+27 
+28 
+--- Left
+ 1 ═══{r} Viewing: {br}<SINGLE>{r} {}═══════════════════════════╦═══{r} {br}/<SINGLE>{r} {}════════════════════════════════════
+ 2  This node holds samples from chunks in the {b}     {}║    +927.7 MB [    |>>  ]  <METADATA>
+ 3  {b}SINGLE profile{}.                                 ║{r}    +2.030 GB [    |>>>>] /<DATA>                {}
+ 4                                                  ║
+ 5              │         Size         │ Samples    ║
+ 6  ────────────┼──────────────────────┼────────    ║
+ 7  {b}Represented{} │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+ 8  Distributed │ ~{b}52.60 GB{}            │ 139.000    ║
+ 9  Exclusive   │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+10  Shared      │ ~{b}64.54 GB{}            │ 171        ║
+11                                                  ║
+12  Old size:     ~{b}50.35 GB{}                         ║
+13  New size:     ~{b}53.30 GB{}                         ║
+14 • • • • • • more - press {r}[{br}i{r}]{} to view  • • • • • •║
+15 ═══{r} Selected: {br}<DATA>{r} {}════════════════════════════╣
+16  This node holds samples from chunks in the {b}DATA {}║
+17  {b}block group{}, which mostly contains file data.   ║
+18                                                  ║
+19  Press {r}[{br}→{r}]{} to descend into it and view its       ║
+20  contents.                                       ║
+21                                                  ║
+22              │         Size         │ Samples    ║
+23  ────────────┼──────────────────────┼────────    ║
+24  {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║
+25  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║
+26  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║
+27  Shared      │ ~{b}63.42 GB{}            │ 168        ║
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║
+--- m
+ 7  Represented │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+ 8  {b}Distributed{} │ ~{b}52.60 GB{}            │ 139.000    ║
+24  Represented │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║
+25  {b}Distributed{} │ ~{b}51.48 GB{}            │ 136.000    ║
+26  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║                     ╭──────────────────────────╮
+27  Shared      │ ~{b}63.42 GB{}            │ 168        ║                     │ Showing distributed size │
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║                     ╰──────────────────────────╯
+29 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  Size metric: {br}distributed{r}  Sharing groups: {br}27{r}  Coverage: ~{br}88.6%
+--- m
+ 8  Distributed │ ~{b}52.60 GB{}            │ 139.000    ║
+ 9  {b}Exclusive{}   │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+25  Distributed │ ~{b}51.48 GB{}            │ 136.000    ║
+26  {b}Exclusive{}   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║                       ╭────────────────────────╮
+27  Shared      │ ~{b}63.42 GB{}            │ 168        ║                       │ Showing exclusive size │
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║                       ╰────────────────────────╯
+29 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  Size metric: {br}exclusive{r}  Sharing groups: {br}27{r}  Coverage: ~{br}88.6%{r}
+--- m
+ 2  This node holds samples from chunks in the {b}     {}║{r}    -13.77 GB [<<<<|    ] /<DATA>                {}
+ 3  {b}SINGLE profile{}.                                 ║    +927.7 MB [    |    ]  <METADATA>
+ 9  Exclusive   │ ~{b}52.60 GB{} ±1.022 GB  │ 139        ║
+10  {b}Shared{}      │ ~{b}64.54 GB{}            │ 171        ║
+12  Old size:     ~{b}78.41 GB{}                         ║
+13  New size:     ~{b}65.57 GB{}                         ║
+26  Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136        ║                          ╭─────────────────────╮
+27  {b}Shared{}      │ ~{b}63.42 GB{}            │ 168        ║                          │ Showing shared size │
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║                          ╰─────────────────────╯
+29 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  Size metric: {br}shared{r}  Sharing groups: {br}27{r}  Coverage: ~{br}88.6%{r}
+--- M
+ 1 ═══{r} Summary {}═════════════════════════════════════╦═══{r} Marks {}════════════════════════════════════════
+ 2  Summary of all marked nodes:                    ║{r}+   +14.42 GB /<SINGLE>/<DATA>/.git subvolume 0  {}
+ 3                                                  ║
+ 4              │         Size         │ Samples    ║
+ 5  ────────────┼──────────────────────┼────────    ║
+ 6  Represented │ ~{b}10.05 GB{} ±3.392 GB  │  25        ║
+ 7  Distributed │ ~{b}9.675 GB{}            │  24.000    ║
+ 8  Exclusive   │ ~{b}9.301 GB{} ±3.286 GB  │  23        ║
+ 9  {b}Shared{}      │ ~{b}17.14 GB{}            │  44        ║
+10                                                  ║
+11  Old size:     (new)                             ║
+12  New size:     ~{b}16.87 GB{}                         ║
+13  Delta:        {b}+16.87 GB{}                         ║
+15 ═══{r} Selected: {br}.git subvolume 0{r} {}══════════════════╣
+16              │         Size         │ Samples    ║
+17  ────────────┼──────────────────────┼────────    ║
+18  Represented │ ~{b}10.05 GB{} ±3.392 GB  │  25        ║
+19  Distributed │ ~{b}9.675 GB{}            │  24.000    ║
+20  Exclusive   │ ~{b}9.301 GB{} ±3.286 GB  │  23        ║
+21  {b}Shared{}      │ ~{b}17.14 GB{}            │  44        ║
+22                                                  ║
+23  Old size:     ~{b}2.450 GB{}                         ║
+24  New size:     ~{b}16.87 GB{}                         ║
+25  Delta:        {b}+14.42 GB{} (+588.6%)               ║
+26                                                  ║
+27  Full path: /mnt/btdu test/.git subvolume 0      ║
+28 • • • • • more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view  • • • • •║
+--- i
+ 1 ═══{r} Details:  {}══════════════════════════════════════════════════════════════════════════════════════
+ 2 Summary of all marked nodes:
+ 3 
+ 4             │         Size         │ Samples
+ 5 ────────────┼──────────────────────┼────────
+ 6 Represented │ ~{b}10.05 GB{} ±3.392 GB  │  25
+ 7 Distributed │ ~{b}9.675 GB{}            │  24.000
+ 8 Exclusive   │ ~{b}9.301 GB{} ±3.286 GB  │  23
+ 9 {b}Shared{}      │ ~{b}17.14 GB{}            │  44
+10 
+11 Old size:     (new)
+12 New size:     ~{b}16.87 GB{}
+13 Delta:        {b}+16.87 GB{}
+14 
+15 Average query duration: 0.2479638 seconds
+16 
+17 Latest offsets ({b}shared{} samples):
+18 
+19  n   │   Physical    │   Logical
+20 ─────┼───────────────┼────────────
+21 # 43 │  2:5889893630 │ 11770244388
+22 # 42 │  2:5889893630 │ 11770244388
+23 # 41 │ 2:24798793355 │ 29472767714
+24      │     • • •     │    • • •
+25 
+26 
+27 
+28 

@@ -1,0 +1,209 @@
+--- 
+ 0 {r} btdu v0.7.2 @ /mnt/btdu test  [IMPORT]
+ 1 ═══{r} Viewing: {br}/{r} {}════╦═══{r} {br}/{r} {}══════════════
+ 2  Welcome to btdu.  ║{r}   ~52.60 GB /<S…LE{}
+ 3  You are in the    ║   ~1.090 GB  <U…ED
+ 4  hierarchy root;   ║{d}             [and …{}
+ 5  results will be   ║
+ 6  arranged          ║
+ 7 • • • • • • • • • •║
+ 8 ═══{r} Selected: {br}…{r} {}═══╣
+ 9  This node holds   ║
+10  samples from      ║
+11  chunks in the {b}    {}║
+12  {b}SINGLE profile{}.   ║
+13                    ║
+14  Press {r}[{br}→{r}]{} to      ║
+15 • • • • • • • • • •║
+16 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  S…
+--- Right
+ 1 ═══{r} Viewing: {br}<…{r} {}═══╦═══{r} {br}/<SINGLE>{r} {}══════
+ 2  This node holds   ║{r}   ~51.48 GB /<DATA{}
+ 3  samples from      ║   ~1.837 GB  <M…TA
+ 4  chunks in the {b}    {}║
+ 5  {b}SINGLE profile{}.   ║
+ 6                    ║
+12  {b}DATA block group{}, ║
+13  which mostly      ║
+14  contains file     ║
+--- Right
+ 1 ═══{r} Viewing: {br}<…{r} {}═══╦═══{r} {br}…GLE>/<DATA>{r} {}═══
+ 2  This node holds   ║{r}   ~2.583 GB /<E…OR{}
+ 3  samples from      ║   ~1.090 GB /<T…00
+ 4  chunks in the {b}    {}║   ~1.090 GB /<U…LE
+ 5  {b}DATA block group{}, ║   ~10.05 GB /.g…e
+ 6  which mostly      ║   ~2.956 GB /RE….m
+ 7 • • • • • • • • • •║   ~33.56 GB /a-…fi
+ 8 ═══{r} Selected: {br}…{r} {}═══╣   ~2.956 GB /lib
+ 9  This node         ║   ~2.210 GB /� …e
+10  represents sample ║{d}             [and …{}
+11  points for which  ║
+12  btdu encountered  ║
+13  an error when     ║
+14  attempting to     ║
+--- i
+ 1 ═══{r} Details: {br}<DATA>{r} {}════════════════════
+ 2 This node holds samples from chunks in
+ 3 the {b}DATA block group{}, which mostly
+ 4 contains file data.
+ 5 
+ 6             │         Size         │ Sam
+ 7 ────────────┼──────────────────────┼────
+ 8 {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+ 9 Distributed │ ~{b}51.48 GB{}            │ 136
+10 Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+11 Shared      │ ~{b}63.42 GB{}            │ 168
+12 
+13 Full path: /mnt/btdu test
+14 Average query duration: 0.6017804
+15 • • • • • • • • • • • • • • • • • • • •
+--- Down
+ 2 • • • • • • • • • • • • • • • • • • • •
+ 3 contains file data.
+ 4 
+ 5             │         Size         │ Sam
+ 6 ────────────┼──────────────────────┼────
+ 7 {b}Represented{} │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+ 8 Distributed │ ~{b}51.48 GB{}            │ 136
+ 9 Exclusive   │ ~{b}51.48 GB{} ±1.610 GB  │ 136
+10 Shared      │ ~{b}63.42 GB{}            │ 168
+11 
+12 Full path: /mnt/btdu test
+13 Average query duration: 0.6017804
+14 seconds
+--- PageDown
+ 3 
+ 4 Full path: /mnt/btdu test
+ 5 Average query duration: 0.6017804
+ 6 seconds
+ 7 
+ 8 Latest offsets ({b}represented{} samples):
+ 9 
+10  n   │   Physical    │   Logical
+11 ─────┼───────────────┼────────────
+12 #135 │ 1:11642904865 │ 42922201885
+13 #134 │ 3:36295301102 │ 22474093200
+14 #133 │ 1:33909476101 │   516994178
+15      │     • • •     │    • • •
+--- End
+--- q
+ 1 ═══{r} Viewing: {br}<…{r} {}═══╦═══{r} {br}…GLE>/<DATA>{r} {}═══
+ 2  This node holds   ║{r}   ~2.583 GB /<E…OR{}
+ 3  samples from      ║   ~1.090 GB /<T…00
+ 4  chunks in the {b}    {}║   ~1.090 GB /<U…LE
+ 5  {b}DATA block group{}, ║   ~10.05 GB /.g…e
+ 6  which mostly      ║   ~2.956 GB /RE….m
+ 7 • • • • • • • • • •║   ~33.56 GB /a-…fi
+ 8 ═══{r} Selected: {br}…{r} {}═══╣   ~2.956 GB /lib
+ 9  This node         ║   ~2.210 GB /� …e
+10  represents sample ║{d}             [and …{}
+11  points for which  ║
+12  btdu encountered  ║
+13  an error when     ║
+14  attempting to     ║
+15 • • • • • • • • • •║
+--- Right
+ 1 ═══{r} Viewing: {br}<…{r} {}═══╦═══{r} {br}…TA>/<ERROR>{r} {}═══
+ 2  This node         ║{r}   ~1.463 GB /in…th{}
+ 3  represents sample ║   ~1.837 GB /open
+ 4  points for which  ║{d}             [and …{}
+ 5  btdu encountered  ║
+ 6  an error when     ║
+ 7 • • • • • • • • • •║
+ 8 ═══{r} Selected: {br}…{r} {}═══╣
+ 9              │     ║
+10  ────────────┼─────║
+11  {b}Represented{} │ ~{b}1.4{}║
+12  Distributed │ ~{b}1.4{}║
+13  Exclusive   │ ~{b}1.4{}║
+14  Shared      │ ~{b}1.4{}║
+--- Right
+ 1 ═══{r} Viewing: {br}i…{r} {}═══╦═══{r} {br}…>/ino paths{r} {}═══
+ 2              │     ║{r}   ~1.463 GB  EACCE{}
+ 3  ────────────┼─────║{d}             [and …{}
+ 4  {b}Represented{} │ ~{b}1.4{}║
+ 5  Distributed │ ~{b}1.4{}║
+ 6  Exclusive   │ ~{b}1.4{}║
+ 9  Error code: 13    ║
+10  Error message:    ║
+11  Permission denied ║
+12                    ║
+13              │     ║
+14  ────────────┼─────║
+--- i
+ 1 ═══{r} Details: {br}ino paths{r} {}═════════════════
+ 2             │         Size         │ Sam
+ 3 ────────────┼──────────────────────┼────
+ 4 {b}Represented{} │ ~{b}1.463 GB{} ±1.253 GB  │   2
+ 5 Distributed │ ~{b}1.463 GB{}            │   2
+ 6 Exclusive   │ ~{b}1.463 GB{} ±1.253 GB  │   2
+ 7 Shared      │ ~{b}1.463 GB{}            │   2
+ 8 
+ 9 Average query duration: 0.7340130
+10 seconds
+11 
+12 Latest offsets ({b}represented{} samples):
+13 
+14  n   │   Physical    │   Logical
+15 • • • • • • • • • • • • • • • • • • • •
+--- End
+ 2 • • • • • • • • • • • • • • • • • • • •
+ 3 Distributed │ ~{b}1.463 GB{}            │   2
+ 4 Exclusive   │ ~{b}1.463 GB{} ±1.253 GB  │   2
+ 5 Shared      │ ~{b}1.463 GB{}            │   2
+ 6 
+ 7 Average query duration: 0.7340130
+ 8 seconds
+ 9 
+10 Latest offsets ({b}represented{} samples):
+12  n   │   Physical    │   Logical
+13 ─────┼───────────────┼────────────
+14 #  1 │ 1:17105148464 │ 25047306490
+15 #  0 │ 1:16070595708 │ 12994711310
+--- Left
+ 1 ═══{r} Viewing: {br}<…{r} {}═══╦═══{r} {br}…TA>/<ERROR>{r} {}═══
+ 2  This node         ║{r}   ~1.463 GB /in…th{}
+ 3  represents sample ║   ~1.837 GB /open
+ 4  points for which  ║{d}             [and …{}
+ 5  btdu encountered  ║
+ 6  an error when     ║
+ 7 • • • • • • • • • •║
+ 8 ═══{r} Selected: {br}…{r} {}═══╣
+ 9              │     ║
+10  ────────────┼─────║
+11  {b}Represented{} │ ~{b}1.4{}║
+12  Distributed │ ~{b}1.4{}║
+13  Exclusive   │ ~{b}1.4{}║
+14  Shared      │ ~{b}1.4{}║
+15 • • • • • • • • • •║
+--- ?
+ 1 ═══{r} Help {}═══════════════════════════════
+ 2  btdu - the sampling disk usage profil…
+ 3  ─────────────────────────────────────…
+ 4 
+ 5  Keys:
+ 6 
+ 7  Show this help screen ···············…
+ 8  Move cursor up ······················…
+ 9  Move cursor down ····················…
+10  Open selected node ············ {r}[{br}↵ En…{}
+11  Return to parent node ···············…
+12  Pause/resume ························…
+13  Start/restart live sampling ······· {r}[{br}…{}
+14  Sort by name (ascending/descending) ·…
+15 • • • • more - press {r}[{br}↓{r}]{} to view • • • •
+--- End
+ 2 • • • • more - press {r}[{br}↑{r}]{} to view • • • •
+ 3  Delete all marked items ··········· {r}[{br}…{}
+ 4  Export results to file ············ {r}[{br}…{}
+ 5  Clear and redraw the screen ·········…
+ 6  Close information panel or quit btdu …
+ 7 
+ 8  Press {r}[{br}q{r}]{} to exit this help screen an…
+ 9 
+10  For terminology explanations, see:
+11  https://github.com/CyberShadow/btdu/b…
+12 
+13  https://github.com/CyberShadow/btdu
+14  Created by: Vladimir Panteleev <https…
+15 

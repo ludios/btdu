@@ -25,6 +25,8 @@ mod paths;
 mod probe;
 mod protocol;
 mod random;
+#[cfg(test)]
+mod recorded;
 mod rules;
 mod sampler;
 mod samples;

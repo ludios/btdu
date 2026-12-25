@@ -1,0 +1,569 @@
+--- 
+ 0 {r} btdu v0.7.2 @ /mnt/btdu test                                          [IMPORT]
+ 1 ═══{r} Viewing: {br}/{r} {}════════════════════════╦═══{r} {br}/{r} {}══════════════════════════════════
+ 2  Welcome to btdu. You are in the       ║{r}   ~52.60 GB [##########] /<SINGLE>    {}
+ 3  hierarchy root; results will be       ║   ~1.090 GB [          ]  <UNALLOCATED
+ 4  arranged according to their block     ║{d}                          [and likely …{}
+ 5  group and profile, and then by path.  ║
+ 6                                        ║
+ 7  Use {r}[{br}↑{r}]{} {r}[{br}↓{r}]{} {r}[{br}←{r}]{} {r}[{br}→{r}]{} to navigate,      ║
+ 8  press {r}[{br}?{r}]{} for help.                   ║
+ 9                                        ║
+10  Represented size: ~{b}53.69 GB{} ±0 (140   ║
+11 • • •  more - press {r}[{br}i{r}]{} to view • • • •║
+12 ═══{r} Selected: {br}<SINGLE>{r} {}════════════════╣
+13  This node holds samples from chunks   ║
+14  in the {b}SINGLE profile{}.                ║
+15                                        ║
+16  Press {r}[{br}→{r}]{} to descend into it and view ║
+17  its contents.                         ║
+18                                        ║
+19  Represented size: ~{b}52.60 GB{} ±1.022 GB ║
+20  (139 samples)                         ║
+21                                        ║
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║
+23 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  Sharing groups: {br}27{r}  Coverage: ~{br}88.6%{r}
+--- Right
+ 1 ═══{r} Viewing: {br}<SINGLE>{r} {}═════════════════╦═══{r} {br}/<SINGLE>{r} {}══════════════════════════
+ 2  This node holds samples from chunks   ║{r}   ~51.48 GB [#########?] /<DATA>      {}
+ 3  in the {b}SINGLE profile{}.                ║   ~1.837 GB [?         ]  <METADATA>
+ 4                                        ║
+ 5  Represented size: ~{b}52.60 GB{} ±1.022 GB ║
+ 6  (139 samples)                         ║
+ 7                                        ║
+ 8  Average query duration: 0.6078616     ║
+ 9  seconds                               ║
+10                                        ║
+12 ═══{r} Selected: {br}<DATA>{r} {}══════════════════╣
+14  in the {b}DATA block group{}, which mostly ║
+15  contains file data.                   ║
+16                                        ║
+17  Press {r}[{br}→{r}]{} to descend into it and view ║
+18  its contents.                         ║
+19                                        ║
+20  Represented size: ~{b}51.48 GB{} ±1.610 GB ║
+21  (136 samples)                         ║
+--- i
+ 1 ═══{r} Details: {br}<SINGLE>{r} {}══════════════════════════════════════════════════════════
+ 2 This node holds samples from chunks in the {b}SINGLE profile{}.
+ 3 
+ 4 Represented size: ~{b}52.60 GB{} ±1.022 GB (139 samples)
+ 5 
+ 6 Average query duration: 0.6078616 seconds
+ 7 
+ 8 Latest offsets ({b}represented{} samples):
+ 9 
+10  n   │   Physical    │   Logical
+11 ─────┼───────────────┼────────────
+12 #138 │ 1:11642904865 │ 42922201885
+13 #137 │ 3:36295301102 │ 22474093200
+14 #136 │ 1:33909476101 │   516994178
+15      │     • • •     │    • • •
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+--- Down
+--- End
+--- Home
+--- q
+ 1 ═══{r} Viewing: {br}<SINGLE>{r} {}═════════════════╦═══{r} {br}/<SINGLE>{r} {}══════════════════════════
+ 2  This node holds samples from chunks   ║{r}   ~51.48 GB [#########?] /<DATA>      {}
+ 3  in the {b}SINGLE profile{}.                ║   ~1.837 GB [?         ]  <METADATA>
+ 4                                        ║
+ 5  Represented size: ~{b}52.60 GB{} ±1.022 GB ║
+ 6  (139 samples)                         ║
+ 7                                        ║
+ 8  Average query duration: 0.6078616     ║
+ 9  seconds                               ║
+10                                        ║
+11 • • •  more - press {r}[{br}i{r}]{} to view • • • •║
+12 ═══{r} Selected: {br}<DATA>{r} {}══════════════════╣
+13  This node holds samples from chunks   ║
+14  in the {b}DATA block group{}, which mostly ║
+15  contains file data.                   ║
+16                                        ║
+17  Press {r}[{br}→{r}]{} to descend into it and view ║
+18  its contents.                         ║
+19                                        ║
+20  Represented size: ~{b}51.48 GB{} ±1.610 GB ║
+21  (136 samples)                         ║
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║
+--- Right
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═══════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═══════════════════
+ 2  This node holds samples from chunks   ║{r}   ~2.583 GB [?         ] /<ERROR>     {}
+ 3  in the {b}DATA block group{}, which mostly ║   ~1.090 GB [?         ] /<TREE_300>
+ 4  contains file data.                   ║   ~1.090 GB [?         ] /<UNREACHABLE
+ 5                                        ║   ~10.05 GB [##??      ] /.git s…lume
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║   ~2.956 GB [?         ] /README.md
+ 7  (136 samples)                         ║   ~33.56 GB [########??] /a-very…ot-fi
+ 8                                        ║   ~2.956 GB [?         ] /lib
+ 9  Full path: /mnt/btdu test             ║   ~2.210 GB [?         ] /� subvolume
+10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
+12 ═══{r} Selected: {br}<ERROR>{r} {}═════════════════╣
+13  This node represents sample points    ║
+14  for which btdu encountered an error   ║
+15  when attempting to query them.        ║
+17  Children of this node indicate the    ║
+18  encountered error, and may have a     ║
+19  more detailed explanation attached.   ║
+20                                        ║
+21  Represented size: ~{b}2.583 GB{} ±1.759 GB ║
+--- Down
+ 2  This node holds samples from chunks   ║   ~2.583 GB [?         ] /<ERROR>
+ 3  in the {b}DATA block group{}, which mostly ║{r}   ~1.090 GB [?         ] /<TREE_300>  {}
+12 ═══{r} Selected: {br}<TREE_300>{r} {}══════════════╣
+13  This node holds samples with inodes   ║
+14  contained in the tree #{b}300{}, but btdu  ║
+15  failed to resolve this tree number to ║
+16  an absolute path.                     ║
+17                                        ║
+18  One possible cause is subvolumes      ║
+19  which were deleted recently.          ║
+21  Another possible cause is "ghost      ║
+--- Down
+ 3  in the {b}DATA block group{}, which mostly ║   ~1.090 GB [?         ] /<TREE_300>
+ 4  contains file data.                   ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
+12 ═══{r} Selected: {br}<UNREACHABLE>{r} {}═══════════╣
+13  This node represents sample points in ║
+14  extents which are not used by any     ║
+15  files.                                ║
+16  Despite not being directly used,      ║
+17  these blocks are kept (and cannot be  ║
+18  reused) because another part of the   ║
+19  extent they belong to is actually     ║
+20  used by files.                        ║
+21                                        ║
+--- Enter
+ 1 ═══{r} Viewing: {br}<UNREACHABLE>{r} {}════════════╦═══{r} {br}/<SINGLE>/<DATA>/<UNREACHABLE>{r} {}═════
+ 2  This node represents sample points in ║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
+ 3  extents which are not used by any     ║{d}                          [and possibl…{}
+ 4  files.                                ║
+ 5  Despite not being directly used,      ║
+ 6  these blocks are kept (and cannot be  ║
+ 7  reused) because another part of the   ║
+ 8  extent they belong to is actually     ║
+ 9  used by files.                        ║
+10                                        ║
+12 ═══{r} Selected: {br}a-very-long-director…{r} {}═══╣
+13  Represented size: ~{b}1.090 GB{} ±1.022 GB ║
+14  (1 sample)                            ║
+15                                        ║
+16  Full path: /mnt/btdu test/a-very-long-║
+17  directory-name-that-does-not-fit      ║
+18  Average query duration: 0.7817094     ║
+19  seconds                               ║
+20                                        ║
+21  Latest offsets ({b}represented{} samples): ║
+--- Down
+--- Down
+--- Enter
+ 1 ═══{r} Viewing: {br}a-very-long-directory…{r} {}═══╦═══{r} {br}…irectory-name-that-does-not-fit{r} {}═══
+ 2  Represented size: ~{b}1.090 GB{} ±1.022 GB ║{r}   ~1.090 GB [??????????] /node_modules{}
+ 3  (1 sample)                            ║{d}                          [and possibl…{}
+ 4                                        ║
+ 5  Full path: /mnt/btdu test/a-very-long-║
+ 6  directory-name-that-does-not-fit      ║
+ 7  Average query duration: 0.7817094     ║
+ 8  seconds                               ║
+ 9                                        ║
+10  Latest offsets ({b}represented{} samples): ║
+12 ═══{r} Selected: {br}node_modules{r} {}════════════╣
+17  directory-name-that-does-not-fit/node_║
+18  modules                               ║
+19  Average query duration: 0.7817094     ║
+20  seconds                               ║
+21                                        ║
+--- i
+ 1 ═══{r} Details: {br}a-very-long-directory-name-that-does-not-fit{r} {}══════════════════════
+ 2 Represented size: ~{b}1.090 GB{} ±1.022 GB (1 sample)
+ 3 
+ 4 Full path: /mnt/btdu test/a-very-long-directory-name-that-does-not-fit
+ 5 Average query duration: 0.7817094 seconds
+ 6 
+ 7 Latest offsets ({b}represented{} samples):
+ 8 
+ 9  n   │   Physical    │   Logical
+10 ─────┼───────────────┼────────────
+11 #  0 │ 3:36295301102 │ 22474093200
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+--- Left
+ 1 ═══{r} Viewing: {br}<UNREACHABLE>{r} {}════════════╦═══{r} {br}/<SINGLE>/<DATA>/<UNREACHABLE>{r} {}═════
+ 2  This node represents sample points in ║{r}   ~1.090 GB [??????????] /a-very…ot-fi{}
+ 3  extents which are not used by any     ║{d}                          [and possibl…{}
+ 4  files.                                ║
+ 5  Despite not being directly used,      ║
+ 6  these blocks are kept (and cannot be  ║
+ 7  reused) because another part of the   ║
+ 8  extent they belong to is actually     ║
+ 9  used by files.                        ║
+10                                        ║
+11 • • •  more - press {r}[{br}i{r}]{} to view • • • •║
+12 ═══{r} Selected: {br}a-very-long-director…{r} {}═══╣
+13  Represented size: ~{b}1.090 GB{} ±1.022 GB ║
+14  (1 sample)                            ║
+15                                        ║
+16  Full path: /mnt/btdu test/a-very-long-║
+17  directory-name-that-does-not-fit      ║
+18  Average query duration: 0.7817094     ║
+19  seconds                               ║
+20                                        ║
+21  Latest offsets ({b}represented{} samples): ║
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║
+--- Left
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═══════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═══════════════════
+ 2  This node holds samples from chunks   ║   ~2.583 GB [?         ] /<ERROR>
+ 3  in the {b}DATA block group{}, which mostly ║   ~1.090 GB [?         ] /<TREE_300>
+ 4  contains file data.                   ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
+ 5                                        ║   ~10.05 GB [##??      ] /.git s…lume
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║   ~2.956 GB [?         ] /README.md
+ 7  (136 samples)                         ║   ~33.56 GB [########??] /a-very…ot-fi
+ 8                                        ║   ~2.956 GB [?         ] /lib
+ 9  Full path: /mnt/btdu test             ║   ~2.210 GB [?         ] /� subvolume
+10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
+12 ═══{r} Selected: {br}<UNREACHABLE>{r} {}═══════════╣
+13  This node represents sample points in ║
+14  extents which are not used by any     ║
+15  files.                                ║
+16  Despite not being directly used,      ║
+17  these blocks are kept (and cannot be  ║
+18  reused) because another part of the   ║
+19  extent they belong to is actually     ║
+20  used by files.                        ║
+21                                        ║
+--- n
+ 2  This node holds samples from chunks   ║   ~2.210 GB [?         ] /� subvolume
+ 3  in the {b}DATA block group{}, which mostly ║   ~2.956 GB [?         ] /lib
+ 4  contains file data.                   ║   ~33.56 GB [########??] /a-very…ot-fi
+ 5                                        ║   ~2.956 GB [?         ] /README.md
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║   ~10.05 GB [##??      ] /.git s…lume
+ 7  (136 samples)                         ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
+ 8                                        ║   ~1.090 GB [?         ] /<TREE_300>
+ 9  Full path: /mnt/btdu test             ║   ~2.583 GB [?         ] /<ERROR>
+20  used by files.                        ║       ╭──────────────────────────────╮
+21                                        ║       │ Sorting by name (descending) │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║       ╰──────────────────────────────╯
+--- n
+ 2  This node holds samples from chunks   ║   ~2.583 GB [?         ] /<ERROR>
+ 3  in the {b}DATA block group{}, which mostly ║   ~1.090 GB [?         ] /<TREE_300>
+ 4  contains file data.                   ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
+ 5                                        ║   ~10.05 GB [##??      ] /.git s…lume
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║   ~2.956 GB [?         ] /README.md
+ 7  (136 samples)                         ║   ~33.56 GB [########??] /a-very…ot-fi
+ 8                                        ║   ~2.956 GB [?         ] /lib
+ 9  Full path: /mnt/btdu test             ║   ~2.210 GB [?         ] /� subvolume
+20  used by files.                        ║        ╭─────────────────────────────╮
+21                                        ║        │ Sorting by name (ascending) │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║        ╰─────────────────────────────╯
+--- s
+ 2  This node holds samples from chunks   ║   ~33.56 GB [########??] /a-very…ot-fi
+ 3  in the {b}DATA block group{}, which mostly ║   ~10.05 GB [##??      ] /.git s…lume
+ 4  contains file data.                   ║   ~2.956 GB [?         ] /README.md
+ 5                                        ║   ~2.956 GB [?         ] /lib
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║   ~2.583 GB [?         ] /<ERROR>
+ 7  (136 samples)                         ║   ~2.210 GB [?         ] /� subvolume
+ 8                                        ║   ~1.090 GB [?         ] /<TREE_300>
+ 9  Full path: /mnt/btdu test             ║{r}   ~1.090 GB [?         ] /<UNREACHABLE{}
+20  used by files.                        ║       ╭──────────────────────────────╮
+21                                        ║       │ Sorting by size (descending) │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║       ╰──────────────────────────────╯
+--- T
+ 2  This node holds samples from chunks   ║     897.4ms [##########] /<TREE_300>
+ 3  in the {b}DATA block group{}, which mostly ║{r}     781.7ms [######### ] /<UNREACHABLE{}
+ 4  contains file data.                   ║     711.1ms [########  ] /a-very…ot-fi
+ 5                                        ║     639.8ms [#######   ] /<ERROR>
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║     606.1ms [#######   ] /README.md
+ 7  (136 samples)                         ║     458.6ms [#####     ] /lib
+ 8                                        ║     450.7ms [#####     ] /� subvolume
+ 9  Full path: /mnt/btdu test             ║     248.0ms [###       ] /.git s…lume
+21                                        ║       │ Sorting by time (descending) │
+--- t
+20  used by files.                        ║   ╭──────────────────────────────────╮
+21                                        ║   │ Sorting directories before files │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║   ╰──────────────────────────────────╯
+--- g
+ 2  This node holds samples from chunks   ║     897.4ms [149.1%] /<TREE_300>
+ 3  in the {b}DATA block group{}, which mostly ║{r}     781.7ms [129.9%] /<UNREACHABLE>   {}
+ 4  contains file data.                   ║     711.1ms [118.2%] /a-very-l…-not-fi
+ 5                                        ║     639.8ms [106.3%] /<ERROR>
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║     606.1ms [100.7%] /README.md
+ 7  (136 samples)                         ║     458.6ms [ 76.2%] /lib
+ 8                                        ║     450.7ms [ 74.9%] /� subvolume 1
+ 9  Full path: /mnt/btdu test             ║     248.0ms [ 41.2%] /.git subvolume 0
+10  Average query duration: 0.6017804     ║{d}                      [and likely more…{}
+20  used by files.                        ║                 ╭────────────────────╮
+21                                        ║                 │ Showing percentage │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║                 ╰────────────────────╯
+--- g
+ 2  This node holds samples from chunks   ║     897.4ms [149.1% ##########] /<T…00
+ 3  in the {b}DATA block group{}, which mostly ║{r}     781.7ms [129.9% ######### ] /<U…LE{}
+ 4  contains file data.                   ║     711.1ms [118.2% ########  ] /a-…fi
+ 5                                        ║     639.8ms [106.3% #######   ] /<E…OR
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║     606.1ms [100.7% #######   ] /RE….m
+ 7  (136 samples)                         ║     458.6ms [ 76.2% #####     ] /lib
+ 8                                        ║     450.7ms [ 74.9% #####     ] /� …e
+ 9  Full path: /mnt/btdu test             ║     248.0ms [ 41.2% ###       ] /.g…e
+10  Average query duration: 0.6017804     ║{d}                                 [and …{}
+20  used by files.                        ║                       ╭──────────────╮
+21                                        ║                       │ Showing both │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║                       ╰──────────────╯
+--- g
+ 2  This node holds samples from chunks   ║     897.4ms /<TREE_300>
+ 3  in the {b}DATA block group{}, which mostly ║{r}     781.7ms /<UNREACHABLE>            {}
+ 4  contains file data.                   ║     711.1ms /a-very-long-…-does-not-fi
+ 5                                        ║     639.8ms /<ERROR>
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║     606.1ms /README.md
+ 7  (136 samples)                         ║     458.6ms /lib
+ 8                                        ║     450.7ms /� subvolume 1
+ 9  Full path: /mnt/btdu test             ║     248.0ms /.git subvolume 0
+10  Average query duration: 0.6017804     ║{d}             [and likely more items]   {}
+21                                        ║                       │ Showing none │
+--- g
+ 2  This node holds samples from chunks   ║     897.4ms [##########] /<TREE_300>
+ 3  in the {b}DATA block group{}, which mostly ║{r}     781.7ms [######### ] /<UNREACHABLE{}
+ 4  contains file data.                   ║     711.1ms [########  ] /a-very…ot-fi
+ 5                                        ║     639.8ms [#######   ] /<ERROR>
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║     606.1ms [#######   ] /README.md
+ 7  (136 samples)                         ║     458.6ms [#####     ] /lib
+ 8                                        ║     450.7ms [#####     ] /� subvolume
+ 9  Full path: /mnt/btdu test             ║     248.0ms [###       ] /.git s…lume
+10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
+20  used by files.                        ║                      ╭───────────────╮
+21                                        ║                      │ Showing graph │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║                      ╰───────────────╯
+--- Tab
+ 1 ═══{r} {br}/<SINGLE>/<DATA>{r} {}═══════════════════════════════════════════════════════════
+ 2      897.4ms [############] /<TREE_300>
+ 3 {r}     781.7ms [##########  ] /<UNREACHABLE>                                     {}
+ 4      711.1ms [##########  ] /a-very-long-directory-name-that-does-not-fit
+ 5      639.8ms [#########   ] /<ERROR>
+ 6      606.1ms [########    ] /README.md
+ 7      458.6ms [######      ] /lib
+ 8      450.7ms [######      ] /� subvolume 1
+ 9      248.0ms [###         ] /.git subvolume 0
+10 {d}                            [and likely more items]                            {}
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+--- Down
+ 3      781.7ms [##########  ] /<UNREACHABLE>
+ 4 {r}     711.1ms [##########  ] /a-very-long-directory-name-that-does-not-fit      {}
+--- Tab
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═══════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═══════════════════
+ 2  This node holds samples from chunks   ║     897.4ms [##########] /<TREE_300>
+ 3  in the {b}DATA block group{}, which mostly ║     781.7ms [######### ] /<UNREACHABLE
+ 4  contains file data.                   ║{r}     711.1ms [########  ] /a-very…ot-fi{}
+ 5                                        ║     639.8ms [#######   ] /<ERROR>
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║     606.1ms [#######   ] /README.md
+ 7  (136 samples)                         ║     458.6ms [#####     ] /lib
+ 8                                        ║     450.7ms [#####     ] /� subvolume
+ 9  Full path: /mnt/btdu test             ║     248.0ms [###       ] /.git s…lume
+10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
+11 • • •  more - press {r}[{br}i{r}]{} to view • • • •║
+12 ═══{r} Selected: {br}a-very-long-director…{r} {}═══╣
+13  Represented size: ~{b}33.56 GB{} ±4.243 GB ║
+14  (88 samples)                          ║
+15                                        ║
+16  Full path: /mnt/btdu test/a-very-long-║
+17  directory-name-that-does-not-fit      ║
+18  Average query duration: 0.7110759     ║
+19  seconds                               ║
+20                                        ║
+21  Latest offsets ({b}represented{} samples): ║
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║
+--- ?
+ 1 ═══{r} Help {}═══════════════════════════════════════════════════════════════════════
+ 2  btdu - the sampling disk usage profiler for btrfs
+ 3  ─────────────────────────────────────────────────
+ 4 
+ 5  Keys:
+ 6 
+ 7  Show this help screen ·················· {r}[{br}F1{r}]{} {r}[{br}?{r}]{}
+ 8  Move cursor up ·························· {r}[{br}↑{r}]{} {r}[{br}k{r}]{}
+ 9  Move cursor down ························ {r}[{br}↓{r}]{} {r}[{br}j{r}]{}
+10  Open selected node ············ {r}[{br}↵ Enter{r}]{} {r}[{br}→{r}]{} {r}[{br}l{r}]{}
+11  Return to parent node ··················· {r}[{br}←{r}]{} {r}[{br}h{r}]{}
+12  Pause/resume ································ {r}[{br}p{r}]{}
+13  Start/restart live sampling ······· {r}[{br}⇧ Shift{r}]{}+{r}[{br}R{r}]{}
+14  Sort by name (ascending/descending) ········· {r}[{br}n{r}]{}
+15  Sort by size (ascending/descending) ········· {r}[{br}s{r}]{}
+16  Sort by delta [compare mode] ················ {r}[{br}c{r}]{}
+17  Show / sort by avg. query duration  {r}[{br}⇧ Shift{r}]{}+{r}[{br}T{r}]{}
+18  Cycle size metric [expert mode] ············· {r}[{br}m{r}]{}
+19  Toggle dirs before files when sorting ······· {r}[{br}t{r}]{}
+20  Show percentage and/or graph ················ {r}[{br}g{r}]{}
+21  Expand/collapse information panel ··········· {r}[{br}i{r}]{}
+22 • • • • • • • • • • • • • • more - press {r}[{br}↓{r}]{} to view • • • • • • • • • • • • • •
+--- PageDown
+ 2 • • • • • • • • • • • • • • more - press {r}[{br}↑{r}]{} to view • • • • • • • • • • • • • •
+ 3  Delete the selected file or directory ······· {r}[{br}d{r}]{}
+ 4  Copy selected path to clipboard ············· {r}[{br}y{r}]{}
+ 5  Prefer selected path (toggle) ····· {r}[{br}⇧ Shift{r}]{}+{r}[{br}P{r}]{}
+ 6  Ignore selected path (toggle) ····· {r}[{br}⇧ Shift{r}]{}+{r}[{br}I{r}]{}
+ 7  Mark / unmark selected item ·············· {r}[{br}    {r}]{}
+ 8  Invert marks ································ {r}[{br}*{r}]{}
+ 9  View all marks ···················· {r}[{br}⇧ Shift{r}]{}+{r}[{br}M{r}]{}
+10  Delete all marked items ··········· {r}[{br}⇧ Shift{r}]{}+{r}[{br}D{r}]{}
+11  Export results to file ············ {r}[{br}⇧ Shift{r}]{}+{r}[{br}O{r}]{}
+12  Clear and redraw the screen ·········· {r}[{br}Ctrl{r}]{}+{r}[{br}l{r}]{}
+13  Close information panel or quit btdu ········ {r}[{br}q{r}]{}
+14 
+15  Press {r}[{br}q{r}]{} to exit this help screen and return to btdu.
+16 
+17  For terminology explanations, see:
+18  https://github.com/CyberShadow/btdu/blob/master/CONCEPTS.md
+19 
+20  https://github.com/CyberShadow/btdu
+21  Created by: Vladimir Panteleev <https://cy.md/>
+22 
+--- Esc
+ 1 ═══{r} Viewing: {br}<DATA>{r} {}═══════════════════╦═══{r} {br}/<SINGLE>/<DATA>{r} {}═══════════════════
+ 2  This node holds samples from chunks   ║     897.4ms [##########] /<TREE_300>
+ 3  in the {b}DATA block group{}, which mostly ║     781.7ms [######### ] /<UNREACHABLE
+ 4  contains file data.                   ║{r}     711.1ms [########  ] /a-very…ot-fi{}
+ 5                                        ║     639.8ms [#######   ] /<ERROR>
+ 6  Represented size: ~{b}51.48 GB{} ±1.610 GB ║     606.1ms [#######   ] /README.md
+ 7  (136 samples)                         ║     458.6ms [#####     ] /lib
+ 8                                        ║     450.7ms [#####     ] /� subvolume
+ 9  Full path: /mnt/btdu test             ║     248.0ms [###       ] /.git s…lume
+10  Average query duration: 0.6017804     ║{d}                          [and likely …{}
+11 • • •  more - press {r}[{br}i{r}]{} to view • • • •║
+12 ═══{r} Selected: {br}a-very-long-director…{r} {}═══╣
+13  Represented size: ~{b}33.56 GB{} ±4.243 GB ║
+14  (88 samples)                          ║
+15                                        ║
+16  Full path: /mnt/btdu test/a-very-long-║
+17  directory-name-that-does-not-fit      ║
+18  Average query duration: 0.7110759     ║
+19  seconds                               ║
+20                                        ║
+21  Latest offsets ({b}represented{} samples): ║
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║
+--- Left
+ 1 ═══{r} Viewing: {br}<SINGLE>{r} {}═════════════════╦═══{r} {br}/<SINGLE>{r} {}══════════════════════════
+ 2  This node holds samples from chunks   ║{r}     601.8ms [#######   ] /<DATA>      {}
+ 3  in the {b}SINGLE profile{}.                ║     883.5ms [##########]  <METADATA>
+ 4                                        ║
+ 5  Represented size: ~{b}52.60 GB{} ±1.022 GB ║
+ 6  (139 samples)                         ║
+ 7                                        ║
+ 8  Average query duration: 0.6078616     ║
+ 9  seconds                               ║
+10                                        ║
+12 ═══{r} Selected: {br}<DATA>{r} {}══════════════════╣
+13  This node holds samples from chunks   ║
+14  in the {b}DATA block group{}, which mostly ║
+15  contains file data.                   ║
+16                                        ║
+17  Press {r}[{br}→{r}]{} to descend into it and view ║
+18  its contents.                         ║
+19                                        ║
+20  Represented size: ~{b}51.48 GB{} ±1.610 GB ║
+21  (136 samples)                         ║
+--- Left
+ 1 ═══{r} Viewing: {br}/{r} {}════════════════════════╦═══{r} {br}/{r} {}══════════════════════════════════
+ 2  Welcome to btdu. You are in the       ║{r}     607.9ms [##########] /<SINGLE>    {}
+ 3  hierarchy root; results will be       ║     131.2ms [##        ]  <UNALLOCATED
+ 4  arranged according to their block     ║{d}                          [and likely …{}
+ 5  group and profile, and then by path.  ║
+ 6                                        ║
+ 7  Use {r}[{br}↑{r}]{} {r}[{br}↓{r}]{} {r}[{br}←{r}]{} {r}[{br}→{r}]{} to navigate,      ║
+ 8  press {r}[{br}?{r}]{} for help.                   ║
+ 9                                        ║
+10  Represented size: ~{b}53.69 GB{} ±0 (140   ║
+12 ═══{r} Selected: {br}<SINGLE>{r} {}════════════════╣
+14  in the {b}SINGLE profile{}.                ║
+15                                        ║
+16  Press {r}[{br}→{r}]{} to descend into it and view ║
+17  its contents.                         ║
+18                                        ║
+19  Represented size: ~{b}52.60 GB{} ±1.022 GB ║
+20  (139 samples)                         ║
+21                                        ║
+--- Left
+20  (139 samples)                         ║               ╭──────────────────────╮
+21                                        ║               │ Already at top-level │
+22 • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • •║               ╰──────────────────────╯
+--- Down
+ 2  Welcome to btdu. You are in the       ║     607.9ms [##########] /<SINGLE>
+ 3  hierarchy root; results will be       ║{r}     131.2ms [##        ]  <UNALLOCATED{}
+12 ═══{r} Selected: {br}<UNALLOCATED>{r} {}═══════════╣
+13  This node represents sample points in ║
+14  physical device space which are not   ║
+15  allocated to any block group.         ║
+16  As such, these samples do not have    ║
+17  corresponding logical offsets.        ║
+19  A healthy btrfs filesystem should     ║
+20  have at least some unallocated space, ║
+21  in order to allow the metadata block  ║
+22 • • •  more - press {r}[{br}→{r}]{} to view • • • •║
+--- Enter
+ 1 ═══{r} Details: {br}<UNALLOCATED>{r} {}═════════════════════════════════════════════════════
+ 2 This node represents sample points in physical device space which are not
+ 3 allocated to any block group.
+ 4 As such, these samples do not have corresponding logical offsets.
+ 5 
+ 6 A healthy btrfs filesystem should have at least some unallocated space, in
+ 7 order to allow the metadata block group to grow.
+ 8 If you have too little unallocated space, consider running a balance on the
+ 9 DATA block group, to convert unused DATA space to unallocated space.
+10 (You will find unused DATA space in btdu under a <UNUSED> node.)
+11 
+12 More precisely, this node represents samples which are not covered by
+13 BTRFS_DEV_EXTENT_KEY entries in BTRFS_DEV_TREE_OBJECTID.
+14 
+15 Represented size: ~{b}1.090 GB{} ±1.022 GB (1 sample)
+16 
+17 Average query duration: 0.1311514 seconds
+18 Unique sharing groups: 1
+19 
+20 Latest offsets ({b}represented{} samples):
+21 
+22 • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • •
+--- i
+--- O
+--- q
+ 1 ═══{r} Viewing: {br}/{r} {}════════════════════════╦═══{r} {br}/{r} {}══════════════════════════════════
+ 2  Welcome to btdu. You are in the       ║     607.9ms [##########] /<SINGLE>
+ 3  hierarchy root; results will be       ║{r}     131.2ms [##        ]  <UNALLOCATED{}
+ 4  arranged according to their block     ║{d}                          [and likely …{}
+ 5  group and profile, and then by path.  ║
+ 6                                        ║
+ 7  Use {r}[{br}↑{r}]{} {r}[{br}↓{r}]{} {r}[{br}←{r}]{} {r}[{br}→{r}]{} to navigate,      ║
+ 8  press {r}[{br}?{r}]{} for help.                   ║
+ 9                                        ║
+10  Represented size: ~{b}53.69 GB{} ±0 (140   ║
+11 • • •  more - press {r}[{br}i{r}]{} to view • • • •║
+12 ═══{r} Selected: {br}<UNALLOCATED>{r} {}═══════════╣
+13  This node represents sample points in ║
+14  physical device space which are not   ║
+15  allocated to any block group.         ║
+16  As such, these samples do not have    ║
+17  corresponding logical offsets.        ║
+18                                        ║
+19  A healthy btrfs filesystem should     ║
+20  have at least some unallocated space, ║
+21  in order to allow the metadata block  ║
+22 • • •  more - press {r}[{br}→{r}]{} to view • • • •║

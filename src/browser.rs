@@ -26,7 +26,7 @@ mod draw;
 mod explain;
 mod targets;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 /// The names that lead from the root to an item.
 type ItemPath = Vec<Vec<u8>>;
