@@ -32,6 +32,10 @@ pub mod chunk_flags {
     pub const DATA:     u64 = 1 << 0;
     pub const SYSTEM:   u64 = 1 << 1;
     pub const METADATA: u64 = 1 << 2;
+    pub const RAID0:    u64 = 1 << 3;
+    pub const RAID10:   u64 = 1 << 6;
+    pub const RAID5:    u64 = 1 << 7;
+    pub const RAID6:    u64 = 1 << 8;
 
     /// What the tree calls each flag, from the lowest bit upwards.
     pub const NAMES: [&str; 11] = [

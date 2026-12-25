@@ -30,22 +30,55 @@ struct Zone {
     /// this starts, if the space is that of the devices.
     start: Offset,
     length: u64,
-    /// How many logical bytes the chunk has. This isn't `length` if a device has only a part of it.
-    chunk_length: u64,
-    /// How many bytes of the chunk go to one device before the next one gets some.
-    stripe_length: u64,
+    /// None if this isn't a part of a chunk on a device.
+    stripes: Option<Stripes>,
+}
+
+/// Which part of a chunk is on a device. Each device in turn gets a stripe of data.
+#[derive(Clone, Debug, PartialEq)]
+struct Stripes {
+    /// How many bytes a stripe has.
+    length: u64,
+    /// How many devices the chunk is on.
+    devices: u64,
+    /// Which of them this is, starting with 0.
+    device: u64,
+}
+
+impl Stripes {
+    /// How far the data that is `distance` bytes after the start of the chunk on this device is from
+    /// the start of the chunk in the logical space. `chunk_flags` are those of the chunk.
+    ///
+    /// Parity is computed from several stripes. One of them stands for it, which isn't always the
+    /// same.
+    fn logical_distance(&self, chunk_flags: u64, distance: u64) -> u64 {
+        let &Stripes { length, devices, device } = self;
+        let row = distance / length;
+        let stripe = if chunk_flags & chunk_flags::RAID0 != 0 {
+            row * devices + device
+        } else if chunk_flags & chunk_flags::RAID10 != 0 {
+            // Each two devices have the same
+            row * (devices / 2) + device / 2
+        } else if chunk_flags & (chunk_flags::RAID5 | chunk_flags::RAID6) != 0 {
+            let data_stripes = devices - if chunk_flags & chunk_flags::RAID5 != 0 { 1 } else { 2 };
+            // Each row starts one device later than the one before. The parity comes after the data
+            let column = (device + devices - row % devices) % devices;
+            row * data_stripes + if column < data_stripes { column } else { row / devices % data_stripes }
+        } else {
+            row
+        };
+        stripe * length + distance % length
+    }
 }
 
 impl Zone {
     /// The place that is `distance` bytes after the start.
     fn place(&self, distance: u64) -> Offset {
         let Offset { mut logical, device, mut physical } = self.start;
-        if self.chunk_length > 0 {
-            // This is only about right if there are several stripes. But the data is distributed
-            // uniformly, and the parity of RAID5 and RAID6 doesn't have a logical address anyway
-            let stripe = u128::from(distance / self.stripe_length);
-            let logical_stripe = stripe * u128::from(self.chunk_length) / u128::from(self.length);
-            logical += logical_stripe as u64 * self.stripe_length + distance % self.stripe_length;
+        if let Some(stripes) = &self.stripes {
+            logical += stripes.logical_distance(self.chunk_flags, distance);
+        } else if self.chunk_flags != 0 {
+            logical += distance;
         }
         if device != Offset::NONE.device {
             physical += distance;
@@ -91,8 +124,7 @@ fn logical_zones(chunks: &[Chunk]) -> Vec<Zone> {
         chunk_flags: chunk.flags,
         start: Offset { logical: chunk.logical, device: Offset::NONE.device, physical: 0 },
         length: chunk.length,
-        chunk_length: chunk.length,
-        stripe_length: chunk.stripe_length,
+        stripes: None,
     };
     chunks.iter().map(zone).collect()
 }
@@ -102,31 +134,33 @@ fn logical_zones(chunks: &[Chunk]) -> Vec<Zone> {
 fn device_zones(device: &Device, size: u64, extents: &[DeviceExtent], chunks: &[Chunk]) -> Result<Vec<Zone>, Failure> {
     let mut zones: Vec<Zone> = Vec::new();
     // Adds a zone that ends at `end`, and starts where the last one ended
-    let mut add = |end: u64, logical, chunk: Option<&Chunk>| {
+    let mut add = |end: u64, logical, chunk_flags, stripes| {
         let start = zones.last().map_or(0, |zone| zone.start.physical + zone.length);
         let length = end.checked_sub(start).ok_or_else(|| Failure::new("Unordered extents"))?;
         if length > 0 {
             zones.push(Zone {
-                chunk_flags: chunk.map_or(0, |chunk| chunk.flags),
+                chunk_flags,
                 start: Offset { logical, device: device.id, physical: start },
                 length,
-                chunk_length: chunk.map_or(0, |chunk| chunk.length),
-                stripe_length: chunk.map_or(0, |chunk| chunk.stripe_length),
+                stripes,
             });
         }
         Ok(())
     };
     for extent in extents {
-        add(extent.offset, Offset::HOLE, None)?;
+        add(extent.offset, Offset::HOLE, 0, None)?;
         let index = chunks.binary_search_by_key(&extent.chunk, |chunk| chunk.logical);
         let chunk = &chunks[index.map_err(|_| Failure::new("Chunk for extent not found"))?];
-        if !chunk.stripes.contains(&(device.id, extent.offset)) {
-            return Err(Failure::new("Stripe for extent not found in chunk"));
-        }
-        add(extent.offset + extent.length, chunk.logical, Some(chunk))?;
+        let index = chunk.stripes.iter().position(|&stripe| stripe == (device.id, extent.offset));
+        let stripes = Stripes {
+            length:  chunk.stripe_length,
+            devices: chunk.stripes.len() as u64,
+            device:  index.ok_or_else(|| Failure::new("Stripe for extent not found in chunk"))? as u64,
+        };
+        add(extent.offset + extent.length, chunk.logical, chunk.flags, Some(stripes))?;
     }
-    add(device.total_bytes, Offset::HOLE, None)?;
-    add(size.max(device.total_bytes), Offset::SLACK, None)?;
+    add(device.total_bytes, Offset::HOLE, 0, None)?;
+    add(size.max(device.total_bytes), Offset::SLACK, 0, None)?;
     Ok(zones)
 }
 
@@ -351,10 +385,32 @@ mod tests {
         assert_eq!(zones[0].place(distance), Offset { logical: (1 << 30) + distance, device: u64::MAX, physical: 0 });
     }
 
+    /// Which stripe of the logical space each row of each device has.
+    #[test]
+    fn stripes_are_distributed_over_the_devices() {
+        let check = |flags, rows: &[&[u64]]| {
+            for (row, stripes) in rows.iter().enumerate() {
+                for (device, &stripe) in stripes.iter().enumerate() {
+                    let part = Stripes { length: STRIPE, devices: stripes.len() as u64, device: device as u64 };
+                    let distance = part.logical_distance(chunk_flags::DATA | flags, STRIPE * row as u64 + 5);
+                    assert_eq!(distance, STRIPE * stripe + 5, "row {row}, device {device}");
+                }
+            }
+        };
+        let raid1 = 1 << 4;
+        check(0,     &[&[0], &[1], &[2]]);
+        check(raid1, &[&[0, 0], &[1, 1]]);
+        check(chunk_flags::RAID0,  &[&[0, 1, 2], &[3, 4, 5]]);
+        check(chunk_flags::RAID10, &[&[0, 0, 1, 1], &[2, 2, 3, 3]]);
+        // The parity of the first three rows counts for the first stripe of each row, and so on
+        check(chunk_flags::RAID5,  &[&[0, 1, 0], &[2, 2, 3], &[5, 4, 4], &[6, 7, 7], &[9, 8, 9]]);
+        check(chunk_flags::RAID6,  &[&[0, 1, 0, 0], &[2, 2, 3, 2], &[4, 4, 4, 5], &[7, 6, 6, 6], &[8, 9, 9, 9]]);
+    }
+
     #[test]
     fn devices_have_holes_and_slack() {
         let device = Device { id: 2, total_bytes: STRIPE * 20, path: Vec::new() };
-        let raid0  = chunk(1 << 30, STRIPE * 8, chunk_flags::DATA, &[(1, STRIPE), (2, STRIPE)]);
+        let raid0  = chunk(1 << 30, STRIPE * 8, chunk_flags::DATA | chunk_flags::RAID0, &[(1, STRIPE), (2, STRIPE)]);
         let single = chunk(1 << 40, STRIPE * 3, chunk_flags::METADATA, &[(2, STRIPE * 5)]);
         let extents = [
             DeviceExtent { offset: STRIPE,     length: STRIPE * 4, chunk: raid0.logical },
@@ -368,8 +424,8 @@ mod tests {
             (Offset::HOLE, 0, 1), (1 << 30, 1, 4), (1 << 40, 5, 3), (Offset::HOLE, 8, 12), (Offset::SLACK, 20, 1),
         ]);
         assert_eq!(zones[0].place(5), Offset { logical: Offset::HOLE, device: 2, physical: 5 });
-        // Every second stripe of the chunk is on this device
-        let place = Offset { logical: (1 << 30) + STRIPE * 6 + 7, device: 2, physical: STRIPE * 4 + 7 };
+        // Every second stripe of the chunk is on this device, starting with the second one
+        let place = Offset { logical: (1 << 30) + STRIPE * 7 + 7, device: 2, physical: STRIPE * 4 + 7 };
         assert_eq!(zones[1].place(STRIPE * 3 + 7), place);
         let place = Offset { logical: (1 << 40) + STRIPE * 2, device: 2, physical: STRIPE * 7 };
         assert_eq!(zones[2].place(STRIPE * 2), place);
@@ -379,7 +435,7 @@ mod tests {
         for zone in &zones {
             let start = zone.start.physical;
             let end = start + zone.length;
-            assert_eq!(space.find(start), (zone.chunk_flags, zone.start));
+            assert_eq!(space.find(start), (zone.chunk_flags, zone.place(0)));
             assert_eq!(space.find(end - 1), (zone.chunk_flags, zone.place(zone.length - 1)));
         }
 
