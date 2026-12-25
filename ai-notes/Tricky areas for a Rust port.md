@@ -16,6 +16,7 @@ The user decided on 2026-12-25 to leave the first four in the D code and to fix 
 These are also still in the D code:
 
 - **A deletion that fails or is stopped partway changes nothing in the tree**, although some files are gone (`browser.d:414` handles only success). Return what was deleted along with the error.
+- **Marks from a JSON import are mostly invisible**, which can delete excluded files (from reading): `fromJSON` sets the marks, but not `childrenHaveMark` on the directories above, so `enumerateMarks` doesn't reach them. M and D then say "No marks". After the user marks something else, D can find a marked subvolume, but the check at `deletion.d:177` doesn't find an excluded file inside it, so btdu deletes the whole subvolume after its usual question.
 - **Only the selected node is evicted.** A file with extents in several places (such as `<SINGLE>` and `<RAID1>`) has a node under each, and the others keep their samples.
 - **Deleting from a JSON import leaves the totals of the parent directories as they were**, because such an import has no groups to evict from.
 - **P and I on a JSON import erase its numbers and leave the popup open**: `startRebuild` resets the tree, but there are no groups to rebuild it from, so the main loop never sees a rebuild finish (a reviewer ran it).
