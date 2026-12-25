@@ -70,6 +70,9 @@ fn numbers_use_as_few_bytes_as_they_need() {
         assert_eq!(file.len(), length);
         assert_eq!(Reader { input: &file[..] }.number(), Ok(number));
     }
+    // 2^64
+    let too_large = [&[0x80; 9][..], &[2]].concat();
+    assert_eq!(Reader { input: &too_large[..] }.number(), Err("a number is too large".to_string()));
     let rows = [[0, u64::MAX], [u64::MAX, 0], [1 << 63, 5], [0, 5]];
     let mut file = Vec::new();
     write_rows(&mut file, rows.into_iter()).unwrap();
@@ -102,6 +105,14 @@ fn damaged_files_are_errors() {
     for length in 0..file.len() {
         assert!(read::<Main>(&file[..length], false).is_err(), "{length}");
     }
+    let error = |file: &[u8]| read::<Main>(file, false).err().unwrap();
+    assert_eq!(error(&[&file[..], &[0]].concat()), "there is something after its end");
+    assert_eq!(error(b"BTDU\0BIM\x02\0\0\0"), "it isn't a .btdu file");
+    // A tree has at least the root, which has no parent. After it are the numbers of groups and marks
+    let empty = written(&Dataset::<Main>::new());
+    let tree = empty.len() - 5;
+    assert_eq!(empty[tree..], [1, 1, 0, 0, 0]);
+    assert_eq!(error(&[&empty[..tree], &[1, 0, 0, 0, 0]].concat()), "its tree doesn't start with the root");
     let mut random = Random::new(0);
     let mut readable = 0;
     for _ in 0..20_000 {

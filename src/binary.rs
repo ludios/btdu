@@ -43,7 +43,7 @@ use crate::samples::{HISTORY, Offset, SampleData};
 #[cfg(test)]
 mod tests;
 
-const MAGIC: &[u8] = b"BTDU\0BIN";
+const MAGIC: &[u8; 8] = b"BTDU\0BIN";
 const LATEST_VERSION: u32 = 2;
 
 /// The flag of samples that were taken with --expert. It says nothing about the file, which always
@@ -96,12 +96,16 @@ impl<R: BufRead> Reader<R> {
         for shift in (0..64).step_by(7) {
             let byte = self.buffer()?[0];
             self.input.consume(1);
+            // The last byte has only one bit
+            if shift == 63 && byte > 1 {
+                break;
+            }
             result |= u64::from(byte & 0x7f) << shift;
             if byte < 0x80 {
                 return Ok(result);
             }
         }
-        Err("a number has too many bytes".to_string())
+        Err("a number is too large".to_string())
     }
 
     /// Reads rows of a table, and calls `each` with every row.
@@ -117,6 +121,12 @@ impl<R: BufRead> Reader<R> {
         }
         Ok(())
     }
+}
+
+/// The item at a position that the file says.
+fn get<T: Copy>(items: &[T], position: u64) -> Result<T> {
+    let item = usize::try_from(position).ok().and_then(|position| items.get(position));
+    item.copied().ok_or_else(|| "it refers to something that isn't there".to_string())
 }
 
 /// A list of strings that takes less memory than a `Vec<Vec<u8>>`.
@@ -137,14 +147,18 @@ impl Strings {
         Ok(strings)
     }
 
+    fn get(&self, position: u64) -> Result<&[u8]> {
+        let end = get(&self.ends, position)?;
+        let start = if position == 0 { 0 } else { get(&self.ends, position - 1)? };
+        Ok(&self.bytes[start..end])
+    }
+
     /// The string at a position, if it can be the name of a file or of something special.
     ///
     /// Names become paths of files that the user can delete, so the names of other files, such as
     /// `..`, are errors.
     fn name(&self, position: u64) -> Result<&[u8]> {
-        let end = get(&self.ends, position)?;
-        let start = if position == 0 { 0 } else { get(&self.ends, position - 1)? };
-        let name = &self.bytes[start..end];
+        let name = self.get(position)?;
         let is_file = !matches!(name, b"" | b"." | b"..") && !name.contains(&0);
         if name.contains(&b'/') || !(is_file || is_special(name)) {
             return Err(format!("it has the impossible name '{}'", name.escape_ascii()));
@@ -153,18 +167,13 @@ impl Strings {
     }
 }
 
-/// The item at a position that the file says.
-fn get<T: Copy>(items: &[T], position: u64) -> Result<T> {
-    let item = usize::try_from(position).ok().and_then(|position| items.get(position));
-    item.copied().ok_or_else(|| "it refers to something that isn't there".to_string())
-}
-
 /// Reads a `.btdu` file.
 ///
 /// `expert` is whether to show all metrics. The file has them in any case.
 pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
     let mut input = Reader { input };
-    if input.array().as_ref().map(|bytes: &[u8; 8]| &bytes[..]) != Ok(MAGIC) {
+    let magic: [u8; MAGIC.len()] = input.array()?;
+    if magic != *MAGIC {
         return Err("it isn't a .btdu file".to_string());
     }
     let version = u32::from_le_bytes(input.array()?);
@@ -210,11 +219,14 @@ pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
     let mut nodes = Vec::new();
     let count = input.number()?;
     input.rows(count, |[parent, name]| {
-        let mut node = data.tree.root();
-        if !nodes.is_empty() {
-            node = data.tree.find_or_add(get(&nodes, parent)?, strings.name(name)?);
+        if nodes.is_empty() {
+            if parent != NONE || !strings.get(name)?.is_empty() {
+                return Err("its tree doesn't start with the root".to_string());
+            }
+            nodes.push(data.tree.root());
+        } else {
+            nodes.push(data.tree.find_or_add(get(&nodes, parent)?, strings.name(name)?));
         }
-        nodes.push(node);
         Ok(())
     })?;
     drop(strings);
@@ -257,6 +269,9 @@ pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
         let node = get(&nodes, input.number()?)?;
         let [marked] = input.array()?;
         data.set_mark(node, marked != 0);
+    }
+    if !input.input.fill_buf().map_err(|error| error.to_string())?.is_empty() {
+        return Err("there is something after its end".to_string());
     }
     Ok(data)
 }
