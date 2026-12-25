@@ -5,7 +5,7 @@
  3  You are in the    ║   ~1.090 GB  <U…ED
  4  hierarchy root;   ║{d}             [and …{}
  5  results will be   ║
- 6  arranged          ║
+ 6  arranged according║
  7 • • • • • • • • • •║
  8 ═══{r} Selected: {br}…{r} {}═══╣
  9  This node holds   ║
@@ -23,16 +23,17 @@
  4  chunks in the {b}    {}║
  5  {b}SINGLE profile{}.   ║
  6                    ║
-12  {b}DATA block group{}, ║
-13  which mostly      ║
-14  contains file     ║
+11  chunks in the {b}DATA{}║
+12  {b}block group{}, which║
+13  mostly contains   ║
+14  file data.        ║
 --- Right
  1 ═══{r} Viewing: {br}<…{r} {}═══╦═══{r} {br}…GLE>/<DATA>{r} {}═══
  2  This node holds   ║{r}   ~2.583 GB /<E…OR{}
  3  samples from      ║   ~1.090 GB /<T…00
- 4  chunks in the {b}    {}║   ~1.090 GB /<U…LE
- 5  {b}DATA block group{}, ║   ~10.05 GB /.g…e
- 6  which mostly      ║   ~2.956 GB /RE….m
+ 4  chunks in the {b}DATA{}║   ~1.090 GB /<U…LE
+ 5  {b}block group{}, which║   ~10.05 GB /.g…e
+ 6  mostly contains   ║   ~2.956 GB /RE….m
  7 • • • • • • • • • •║   ~33.56 GB /a-…fi
  8 ═══{r} Selected: {br}…{r} {}═══╣   ~2.956 GB /lib
  9  This node         ║   ~2.210 GB /� …e
@@ -90,9 +91,9 @@
  1 ═══{r} Viewing: {br}<…{r} {}═══╦═══{r} {br}…GLE>/<DATA>{r} {}═══
  2  This node holds   ║{r}   ~2.583 GB /<E…OR{}
  3  samples from      ║   ~1.090 GB /<T…00
- 4  chunks in the {b}    {}║   ~1.090 GB /<U…LE
- 5  {b}DATA block group{}, ║   ~10.05 GB /.g…e
- 6  which mostly      ║   ~2.956 GB /RE….m
+ 4  chunks in the {b}DATA{}║   ~1.090 GB /<U…LE
+ 5  {b}block group{}, which║   ~10.05 GB /.g…e
+ 6  mostly contains   ║   ~2.956 GB /RE….m
  7 • • • • • • • • • •║   ~33.56 GB /a-…fi
  8 ═══{r} Selected: {br}…{r} {}═══╣   ~2.956 GB /lib
  9  This node         ║   ~2.210 GB /� …e

@@ -235,11 +235,11 @@
 28  then later one block is overwritten - btrfs may keep the  ║
 29  old extent which still contains the old copy of the       ║
 30  overwritten block.                                        ║
-32  Children of this node indicate the path of files using    ║
-33  the extent containing the unreachable samples. Rewriting  ║
-34  these files (e.g. with "cp --reflink=never") will create  ║
-35  new extents without unreachable blocks; defragmentation   ║
-36  may also reduce the amount of such unreachable blocks.    ║
+32  Children of this node indicate the path of files using the║
+33  extent containing the unreachable samples. Rewriting these║
+34  files (e.g. with "cp --reflink=never") will create new    ║
+35  extents without unreachable blocks; defragmentation may   ║
+36  also reduce the amount of such unreachable blocks.        ║
 37                                                            ║
 38 • • • • • • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • • • • • • •║
 --- m
@@ -252,7 +252,7 @@
 17   n   │   Physical    │   Logical                          ║
 18  ─────┼───────────────┼────────────                        ║
 19 • • • • • • • •  more - press {r}[{br}i{r}]{} to view • • • • • • • • •║
-36  may also reduce the amount of such unreachable blocks.    ║                                 ╭────────────────────────╮
+36  also reduce the amount of such unreachable blocks.        ║                                 ╭────────────────────────╮
 37                                                            ║                                 │ Showing exclusive size │
 38 • • • • • • •  more - press {r}[{br}→{r}]{} {r}[{br}i{r}]{} to view • • • • • • • •║                                 ╰────────────────────────╯
 39 {r} Samples: {br}140{r}  Resolution: ~{br}383.5 MB{r}  Size metric: {br}exclusive{r}  Sharing groups: {br}27{r}  Coverage: ~{br}88.6%{r}
