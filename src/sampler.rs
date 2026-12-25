@@ -147,9 +147,8 @@ fn add_sample(data: &mut Datasets, sample: &Sample, rules: &[PathRule]) {
 /// Does what a message from a worker says. Returns an error if the worker can't go on.
 fn handle(message: Message, data: &mut Datasets, rules: &[PathRule]) -> Result<(), String> {
     match message {
-        // All workers send the same
-        Message::Start { total_size } if data.main.total_size == 0 => data.main.total_size = total_size,
-        Message::Start { .. }            => {}
+        // If they differ, a worker that started later knows the current size
+        Message::Start { total_size }    => data.main.total_size = total_size,
         Message::Subvolume { id, place } => add_subvolume(&mut data.main, id, place),
         Message::Sample(sample)          => add_sample(data, &sample, rules),
         Message::Failed(reason)          => return Err(format!("A sampling process failed: {reason}")),
