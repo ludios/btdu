@@ -275,13 +275,18 @@ impl<D> Dataset<D> {
         self.samples
     }
 
-    /// About how many bytes a number of samples stands for.
+    /// How many samples the tree has now: all of them, unless it is being computed again.
+    pub fn samples_in_tree(&self) -> u64 {
+        self.totals(self.tree.root()).get(SampleType::Represented).samples
+    }
+
+    /// About how many bytes a number of samples in the tree stands for.
     pub fn size(&self, samples: f64) -> f64 {
-        let total_samples = self.total_samples();
-        if total_samples == 0 {
+        let all_samples = self.samples_in_tree();
+        if all_samples == 0 {
             return 0.0;
         }
-        samples * self.total_size as f64 / total_samples as f64
+        samples * self.total_size as f64 / all_samples as f64
     }
 
     /// Makes `node`, and each directory that contains it, store its totals if computing them would

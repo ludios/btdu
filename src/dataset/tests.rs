@@ -57,7 +57,10 @@ fn samples_are_counted_and_forgotten() {
     assert_eq!(data.mark_samples(), 2);
 
     let a = find(&data, "a");
+    data.total_size = 100;
+    data.fs_id = [1; 16];
     data.reset();
+    assert_eq!((data.total_size, data.fs_id), (0, [0; 16]));
     assert!(a == find(&data, "a") && data.is_marked(data.tree.root()));
     assert_eq!(counts(&data, ""), (0, 0, 0, 0.0));
     assert_eq!(counts(&data, "a"), (0, 0, 0, 0.0));
@@ -72,6 +75,22 @@ fn samples_are_counted_and_forgotten() {
     }
     assert_eq!(counts(&data, ""), (1, 1, 2, 1.0));
     assert_eq!(counts(&data, "b"), (1, 0, 1, 0.5));
+}
+
+#[test]
+fn sizes_are_right_while_the_tree_is_computed_again() {
+    let mut data = Dataset::<Main>::new();
+    data.total_size = 300;
+    for (path, offset) in [("a", 1), ("b", 2), ("c", 3)] {
+        sample(&mut data, "", &[path], offset, &[]);
+    }
+    data.start_rebuild();
+    assert_eq!(data.size(counts(&data, "a").0 as f64), 0.0);
+    for (progress, size) in [(Some(33), 300.0), (Some(66), 150.0), (None, 100.0)] {
+        data.continue_rebuild(&[]);
+        assert_eq!((data.rebuild_progress(), data.size(counts(&data, "a").0 as f64)), (progress, size));
+        assert_eq!((data.total_samples(), data.size(counts(&data, "").0 as f64)), (3, 300.0));
+    }
 }
 
 #[test]

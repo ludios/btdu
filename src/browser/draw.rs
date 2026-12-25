@@ -26,11 +26,11 @@ enum Subject {
     Marks,
 }
 
-/// The totals of a subject, and how many samples there are in total to compare them with.
+/// The totals of a subject, and how many samples to compare them with.
 fn subject_totals(data: &Datasets, subject: Subject) -> (Totals, u64) {
     let main = &data.main;
     match subject {
-        Subject::Item(item) => (data.totals(item), main.total_samples()),
+        Subject::Item(item) => (data.totals(item), main.samples_in_tree()),
         Subject::Marks      => (main.marked_totals(), main.mark_samples()),
     }
 }
@@ -573,7 +573,7 @@ impl Browser {
     /// Writes the rows of the items. `undiscovered` says how many more there are.
     fn draw_items(&self, data: &Datasets, wand: &mut Wand, undiscovered: Option<&str>) {
         let (directory, all_samples) = match &self.place {
-            Place::Directory(path) => (data.find(path), data.main.total_samples()),
+            Place::Directory(path) => (data.find(path), data.main.samples_in_tree()),
             Place::Marks { .. }    => (None, data.main.mark_samples()),
         };
         let directory_number = directory.map_or(0.0, |directory| self.number_of(data, directory).center);
