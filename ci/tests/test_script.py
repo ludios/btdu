@@ -329,6 +329,12 @@ def wait_for_text(text, key=None):
     return wait_for_screen(repr(text), lambda screen: text in screen, key)
 
 
+def shown_samples(screen):
+    """Returns the number of samples that a screen shows, or -1 if it doesn't."""
+    match = re.search(r"Samples: (\d+)", screen)
+    return int(match[1]) if match else -1
+
+
 def test_interactive_import():
     """Open an import in the checked browser and verify the first frame renders."""
     setup_btrfs_basic()
@@ -344,28 +350,25 @@ def test_interactive_import():
 
 def test_interactive_sampling():
     """Pause and restart sampling with the keyboard, and end btdu with a signal."""
-    def samples(screen):
-        return int(re.search(r"Samples: (\d+)", screen)[1])
-
     setup_btrfs_basic()
     create_test_files()
     start_interface("--max-samples=1000 /mnt/btrfs")
     # Reaching the limit pauses
     screen = wait_for_text("[PAUSED]")
-    assert samples(screen) == 1000, f"Expected 1000 samples:\n{screen}"
+    assert shown_samples(screen) == 1000, f"Expected 1000 samples:\n{screen}"
     press("p")
-    wait_for_screen("more samples", lambda screen: "[PAUSED]" not in screen and samples(screen) > 1000)
+    wait_for_screen("more samples", lambda screen: "[PAUSED]" not in screen and shown_samples(screen) > 1000)
     press("p")
-    count = samples(wait_for_text("[PAUSED]"))
+    count = shown_samples(wait_for_text("[PAUSED]"))
     time.sleep(1)
     screen = wait_for_text("[PAUSED]")
-    assert samples(screen) == count, f"btdu takes samples while it is paused:\n{screen}"
+    assert shown_samples(screen) == count, f"btdu takes samples while it is paused:\n{screen}"
 
     # After a restart, the limit counts again
     press("R")
     wait_for_text("Restart sampling?")
     press("Y")
-    wait_for_screen("a new run", lambda screen: "[PAUSED]" in screen and samples(screen) == 1000)
+    wait_for_screen("a new run", lambda screen: "[PAUSED]" in screen and shown_samples(screen) == 1000)
 
     machine.succeed("pkill -TERM --oldest --exact btdu")
     wait_for_text("BTDUEXIT:1")
@@ -378,7 +381,7 @@ def test_interactive_sampling():
     press("R")
     wait_for_text("Start live sampling of /mnt/btrfs?")
     press("Y")
-    wait_for_screen("live samples", lambda screen: "[IMPORT]" not in screen and samples(screen) > 10)
+    wait_for_screen("live samples", lambda screen: "[IMPORT]" not in screen and shown_samples(screen) > 10)
     press("q")
     wait_for_text("BTDUEXIT:0")
 
@@ -503,7 +506,7 @@ def test_deletion_while_sampling():
 
     # New sampling processes go on
     press("p")
-    wait_for_screen("more samples", lambda screen: int(re.search(r"Samples: (\d+)", screen)[1]) > 10000)
+    wait_for_screen("more samples", lambda screen: shown_samples(screen) > 10000)
     # First from the list of marks
     wait_for_text("BTDUEXIT:0", key="q")
     exported_data = verify_json_export(export_path)
