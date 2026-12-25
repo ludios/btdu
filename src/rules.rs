@@ -140,7 +140,8 @@ fn parse_set(text: &[u8]) -> Option<(Token, &[u8])> {
             }
             [first, b'-', last, after @ ..] if *last != b']' => {
                 (*first..=*last).for_each(|byte| set.insert(byte));
-                after
+                // A backslash that ends a range also escapes the next byte
+                if *last == b'\\' { &rest[2..] } else { after }
             }
             [byte, after @ ..] => {
                 set.insert(*byte);
@@ -204,6 +205,26 @@ fn parse_alternatives(text: &[u8]) -> Option<(Token, &[u8])> {
     }
 }
 
+/// Removes `.`, repeated slashes, and `..` with the name before it from a path, without looking at
+/// the filesystem. Returns `.` if nothing is left.
+pub fn normalize(path: &Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir if matches!(result.components().next_back(), Some(Component::Normal(_))) => {
+                result.pop();
+            }
+            Component::ParentDir if result.is_absolute() => {}
+            other => result.push(other),
+        }
+    }
+    if result.as_os_str().is_empty() {
+        result.push(".");
+    }
+    result
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Part {
     /// `**`: any number of names, also none.
@@ -234,18 +255,17 @@ impl PathRule {
 
     /// Parses the value of `--prefer` or `--ignore`.
     ///
-    /// `fs_path` is the path to the root of the filesystem. Fails if the current directory, to
-    /// which relative paths are relative, is unknown.
+    /// `fs_path` is the path to the root of the filesystem. Fails if `pattern` is empty, or if it
+    /// is relative to the current directory and that is unknown.
     pub fn parse(kind: RuleKind, pattern: &OsStr, fs_path: &Path) -> io::Result<PathRule> {
-        let current = std::env::current_dir()?;
-        let pattern = normalize(&current.join(pattern));
-        let fs_path = normalize(&current.join(fs_path));
+        let pattern = normalize(&std::path::absolute(pattern)?);
+        let fs_path = normalize(&std::path::absolute(fs_path)?);
         let relative = pattern.strip_prefix(&fs_path).unwrap_or_else(|_| {
             eprintln!(
                 "Warning: --prefer/--ignore path '{}' does not start with '{}', assuming you meant '{}{}'",
                 pattern.display(), fs_path.display(), fs_path.display(), pattern.display(),
             );
-            pattern.strip_prefix("/").expect("a path below the current directory is absolute")
+            pattern.strip_prefix("/").expect("the path is absolute")
         });
         let parts = relative.iter().map(|name| match name.as_bytes() {
             b"**" => Part::AnyNames,
@@ -281,26 +301,6 @@ impl PathRule {
                 matches!(part, Part::Name(glob) if glob.is_literal() && glob.matches(name))
             })
     }
-}
-
-/// Removes `.`, repeated slashes, and `..` with the name before it from a path, without looking at
-/// the filesystem. Returns `.` if nothing is left.
-pub fn normalize(path: &Path) -> PathBuf {
-    let mut result = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir if matches!(result.components().next_back(), Some(Component::Normal(_))) => {
-                result.pop();
-            }
-            Component::ParentDir if result.is_absolute() => {}
-            other => result.push(other),
-        }
-    }
-    if result.as_os_str().is_empty() {
-        result.push(".");
-    }
-    result
 }
 
 #[cfg(test)]
@@ -375,6 +375,8 @@ mod tests {
         check("[!]a]",         "b",         "] a");
         check("[\\]a-z]",      "] a b z",   "\\ 0");
         check("[a\\-z]",       "a - z",     "b \\");
+        check("[+-\\]]",       "+ A \\ ]", "a A]");
+        check("[a-\\]]",       "]",         "a \\ a]");
         check("[",             "[",         "a");
         check("a[]",           "a[]",       "a");
         check("[a",            "[a",        "a");
@@ -442,6 +444,11 @@ mod tests {
                 assert!(!rule(pattern).matches(&names(path)), "{pattern} should not match {path}");
             }
         }
+    }
+
+    #[test]
+    fn an_empty_pattern_is_an_error() {
+        assert!(PathRule::parse(RuleKind::Prefer, OsStr::new(""), Path::new("/fs")).is_err());
     }
 
     #[test]
