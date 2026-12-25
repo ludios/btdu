@@ -2242,7 +2242,10 @@ struct Browser
 						// A different filesystem could now be mounted at the path in the import.
 						if (imported)
 							try
+							{
+								enforce(fsid != typeof(fsid).init, "the export doesn't say which filesystem it is from");
 								checkLiveTarget(fsPath, fsid);
+							}
 							catch (Exception e)
 							{
 								popup = Popup.none;

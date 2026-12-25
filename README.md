@@ -156,7 +156,7 @@ See [CONCEPTS.md](CONCEPTS.md) for more information about btdu / btrfs concepts,
 
 ### Deleting
 
-You can delete the selected file or directory from the filesystem by pressing <kbd>d</kbd> then <kbd>⇧ Shift</kbd><kbd>Y</kbd>. This will recursively delete the file or directory shown as "Full path". While viewing an import, this deletes from the same filesystem, which must be mounted at the path recorded in the export.
+You can delete the selected file or directory from the filesystem by pressing <kbd>d</kbd> then <kbd>⇧ Shift</kbd><kbd>Y</kbd>. This will recursively delete the file or directory shown as "Full path". While viewing an import, this deletes from the same filesystem, whose top-level subvolume must be mounted at the path recorded in the export. This doesn't work with old exports, which don't have the filesystem's UUID.
 
 When deleting files from btdu, the displayed statistics are updated to reflect the deletion accurately. However, deleting files externally during a btdu run will skew the displayed metrics; press <kbd>⇧ Shift</kbd><kbd>R</kbd> to restart sampling and obtain fresh results.
 
