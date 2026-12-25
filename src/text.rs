@@ -27,7 +27,8 @@ pub fn du_block_size() -> Result<u64, String> {
 ///
 /// `block_size` is the unit of the sizes, in bytes.
 pub fn write_du<D>(data: &Dataset<D>, block_size: u64, out: &mut impl Write) -> io::Result<()> {
-    /// Writes everything in an item, and then the item. `path` leads to it from the root.
+    /// Writes everything in an item, and then the item. `path` leads to it from the root, and `size`
+    /// turns a number of samples into one of blocks.
     fn write_node<D>(
         out: &mut impl Write,
         data: &Dataset<D>,
@@ -81,13 +82,14 @@ pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
     impl<W: Write> Tree<'_, W> {
         /// Writes the line of an item. `branch` is the part of the tree before its `label`.
         fn write_item(&mut self, item: Item, branch: &str, label: &[u8]) -> io::Result<()> {
+            // Whoever chose the name of a file must not control the terminal
+            let label = String::from_utf8_lossy(label).replace(char::is_control, "?");
             let main = &self.data.main;
             let totals = self.data.totals(item);
             let size = |kind| main.size(totals.get(kind).samples as f64);
             if self.data.baseline.is_some() {
                 let change = self.data.size_change(item, represented);
-                write!(self.out, " {}   {branch}", human_size_difference_aligned(change))?;
-                self.out.write_all(label)?;
+                write!(self.out, " {}   {branch}{label}", human_size_difference_aligned(change))?;
             } else if main.expert {
                 let sizes = [
                     size(SampleType::Represented),
@@ -98,12 +100,9 @@ pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
                 for size in sizes {
                     write!(self.out, " ~{}  ", human_size_aligned(size))?;
                 }
-                write!(self.out, " {branch}")?;
-                self.out.write_all(label)?;
+                write!(self.out, " {branch}{label}")?;
             } else {
-                write!(self.out, "{branch}")?;
-                self.out.write_all(label)?;
-                write!(self.out, " (~{})", human_size(size(SampleType::Represented)))?;
+                write!(self.out, "{branch}{label} (~{})", human_size(size(SampleType::Represented)))?;
             }
             self.out.write_all(b"\n")
         }
