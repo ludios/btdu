@@ -428,6 +428,7 @@
         # Uses btduDebug build with -debug=check for extra assertions
         checks = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           inherit unittests;
+          rust-unittests = btduRust;
           rust-clippy = btduRustClippy;
           integration = import ./ci/tests/nixos-test.nix {
             inherit (pkgs) lib;
