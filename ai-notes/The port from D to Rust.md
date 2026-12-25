@@ -11,6 +11,7 @@ Commit f1ffa745598c is the last one with the D code (`source/`), and with the to
 - The build options in `Cargo.toml` (edition, lints and profiles) are those of `~/code/system/exastash`.
 - The baseline of `--compare` has a tree of its own, and items that only the baseline has are shown without adding anything to the main tree.
 - All other features stay.
+- The man page, the help screen and the `homepage` of the package point to this fork (github.com/ludios/btdu), also for reports of bugs.
 
 Don't use a crate that is only under Apache 2.0: that doesn't fit the GPL 2, which btdu can't change, because the port is a derived work.
 
@@ -156,7 +157,3 @@ Both programs took the same samples on 58 filesystems in the VM. On `/` on aclan
 ## Why not ratatui
 
 The plan was to use `ratatui-core` and `ratatui-crossterm`. `src/terminal.rs` replaces them with fewer lines than it would take to work around these: ratatui finds changed cells by the width of a whole string, which is wrong for some names; and crossterm, when it reads from `/dev/tty`, either ignores a timeout of 0 or misses keys that arrive together.
-
-## Question for the user
-
-The man page, the help screen and the `homepage` of the package still point to upstream, also for reports of bugs. Should reports about the Rust program go to this fork instead?

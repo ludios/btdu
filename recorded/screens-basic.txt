@@ -433,9 +433,9 @@
 15  Press {r}[{br}q{r}]{} to exit this help screen and return to btdu.
 16 
 17  For terminology explanations, see:
-18  https://github.com/CyberShadow/btdu/blob/master/CONCEPTS.md
+18  https://github.com/ludios/btdu/blob/prime/CONCEPTS.md
 19 
-20  https://github.com/CyberShadow/btdu
+20  https://github.com/ludios/btdu
 21  Created by: Vladimir Panteleev <https://cy.md/>
 22 
 --- Esc

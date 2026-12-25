@@ -223,17 +223,17 @@ is a sampling disk usage profiler for btrfs.
 
 For a detailed description, please see the full documentation:
 
-.I https://github.com/CyberShadow/btdu#readme
+.I https://github.com/ludios/btdu#readme
 ";
     const BUGS_AND_AUTHORS: &str = "\
 .SH BUGS
 Please report defects and enhancement requests to the GitHub issue tracker:
 
-.I https://github.com/CyberShadow/btdu/issues
+.I https://github.com/ludios/btdu/issues
 .SH AUTHORS
 \\fBbtdu\\fR is written by Vladimir Panteleev <btdu@c\\fRy.m\\fRd> and contributors:
 
-.I https://github.com/CyberShadow/btdu/graphs/contributors
+.I https://github.com/ludios/btdu/graphs/contributors
 ";
     let man = clap_mangen::Man::new(Options::command());
     man.render_title(out)?;

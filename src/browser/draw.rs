@@ -814,8 +814,8 @@ impl Browser {
             wand.write_markup(
                 "\nPress [q] to exit this help screen and return to btdu.\n\n\
                  For terminology explanations, see:\n\
-                 https://github.com/CyberShadow/btdu/blob/master/CONCEPTS.md\n\n\
-                 https://github.com/CyberShadow/btdu\n\
+                 https://github.com/ludios/btdu/blob/prime/CONCEPTS.md\n\n\
+                 https://github.com/ludios/btdu\n\
                  Created by: Vladimir Panteleev <https://cy.md/>\n\n",
             );
         });

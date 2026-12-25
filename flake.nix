@@ -27,7 +27,7 @@
           };
           meta = {
             description = "Sampling disk usage profiler for btrfs";
-            homepage = "https://github.com/CyberShadow/btdu";
+            homepage = "https://github.com/ludios/btdu";
             license = lib.licenses.gpl2Only;
             platforms = lib.platforms.linux;
             mainProgram = "btdu";
