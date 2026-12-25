@@ -47,8 +47,14 @@ fn check_exports() {
         let mut out = Vec::new();
         json::write(&data.main, expert, &mut out).unwrap();
         // One item per line, so that differences are easier to find
-        let lines = String::from_utf8_lossy(&out).replace("{\"name\":", "\n{\"name\":");
-        check(&format!("{name}.json.txt"), lines.as_bytes());
+        let mut lines = Vec::new();
+        for (index, &byte) in out.iter().enumerate() {
+            if out[index..].starts_with(b"{\"name\":") {
+                lines.push(b'\n');
+            }
+            lines.push(byte);
+        }
+        check(&format!("{name}.json.txt"), &lines);
     }
     let mut out = Vec::new();
     text::write_tree(&example(false, true), &mut out).unwrap();
