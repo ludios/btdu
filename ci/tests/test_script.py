@@ -378,6 +378,12 @@ def test_interactive_sampling():
     machine.succeed("pkill -TERM --oldest --exact btdu")
     wait_for_text("BTDUEXIT:1")
 
+    # Sampling processes that are paused don't outlive btdu
+    start_interface("--max-samples=1000 /mnt/btrfs")
+    wait_for_text("[PAUSED]")
+    machine.succeed("pkill -KILL --oldest --exact btdu")
+    machine.wait_until_fails("pgrep --exact btdu", timeout=10)
+
     # Start sampling while viewing an import
     path = "/tmp/interactive-sampling.btdu"
     run_btdu(f"--headless --export={path} --max-samples=10 /mnt/btrfs")

@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::sys::prctl;
+use nix::sys::signal::Signal;
 
 use crate::btrfs::{self, Chunk, Device, DeviceExtent, Failure, TOP_LEVEL, chunk_flags};
 use crate::disk_map;
@@ -346,6 +347,8 @@ pub fn check(fs: &File, physical: bool) -> Result<(), String> {
 pub fn run(fs_path: &Path, physical: bool, seed: u32) -> io::Result<()> {
     // It would be "exe", because that is the last part of the path that started this process
     prctl::set_name(c"btdu")?;
+    // While this process is stopped, it can't notice that nobody reads its output any more
+    prctl::set_pdeathsig(Signal::SIGKILL)?;
     // Rust's own standard output would write parts of messages at a time
     let mut out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
