@@ -56,7 +56,7 @@ pub struct Options {
     pub headless: bool,
 
     /// Stop after collecting N samples
-    #[arg(short = 'n', long, value_name = "N")]
+    #[arg(short = 'n', long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
     pub max_samples: Option<u64>,
 
     /// Stop after running for this duration
@@ -276,6 +276,7 @@ mod tests {
             "--subprocess --compare=file fs",
             "--seed=-1 fs",
             "--seed=4294967296 fs",
+            "--max-samples=0 fs",
             "--max-time=1 fs",
             "--min-resolution=-1% fs",
         ] {
