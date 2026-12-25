@@ -10,6 +10,7 @@ mod browser;
 mod btrfs;
 mod comparison;
 mod dataset;
+mod deletion;
 mod disk_map;
 mod encoding;
 mod estimate;

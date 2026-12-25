@@ -2,6 +2,7 @@
 //!
 //! The structures are those of `linux/btrfs.h` and `linux/btrfs_tree.h`.
 
+use std::ffi::CStr;
 use std::fs::File;
 use std::mem::offset_of;
 use std::ops::RangeInclusive;
@@ -18,8 +19,8 @@ const DEVICE_TREE: u64 = 4;
 /// The top-level subvolume.
 pub const TOP_LEVEL: u64 = 5;
 
-/// The number of the root directory in each subvolume.
-const ROOT_DIRECTORY: u64 = 256;
+/// The inode number of the root directory in each subvolume. Nothing else has it.
+pub const ROOT_DIRECTORY: u64 = 256;
 
 /// The kinds of items in trees.
 const ROOT_BACK_REFERENCE: u8 = 144;
@@ -162,9 +163,26 @@ struct OwnersArguments {
     buffer: u64,
 }
 
+#[repr(C)]
+struct SubvolumeArguments {
+    unused: i64,
+    /// Ends with a zero byte.
+    name: [u8; 4088],
+}
+
+impl SubvolumeArguments {
+    fn new(name: &CStr) -> nix::Result<SubvolumeArguments> {
+        let name = name.to_bytes_with_nul();
+        let mut arguments = SubvolumeArguments { unused: 0, name: [0; 4088] };
+        arguments.name.get_mut(..name.len()).ok_or(Errno::ENAMETOOLONG)?.copy_from_slice(name);
+        Ok(arguments)
+    }
+}
+
 /// Finds owners of an extent even if none of them uses the given part of it.
 const IGNORE_OFFSET: u64 = 1;
 
+nix::ioctl_write_ptr!(snapshot_destroy, 0x94, 15, SubvolumeArguments);
 nix::ioctl_readwrite!(tree_search,     0x94, 17, SearchArguments);
 nix::ioctl_readwrite!(inode_lookup,    0x94, 18, LookupArguments);
 nix::ioctl_readwrite!(device_info,     0x94, 30, DeviceInfo);
@@ -473,7 +491,27 @@ pub fn paths(subvolume: &File, inode: u64) -> Result<Vec<Vec<u8>>> {
     Ok(buffer.list().iter().map(|&position| buffer.string(position)).collect())
 }
 
+/// Deletes the subvolume that has a name in a directory, with everything in it. Fails with
+/// `ENOTEMPTY` if it contains other subvolumes.
+pub fn delete_subvolume(directory: &File, name: &CStr) -> nix::Result<()> {
+    let arguments = SubvolumeArguments::new(name)?;
+    // SAFETY: the structure is the one that the kernel expects
+    unsafe { snapshot_destroy(directory.as_raw_fd(), &arguments) }?;
+    Ok(())
+}
+
+/// Makes an empty subvolume in a directory.
+#[cfg(test)]
+pub fn create_subvolume(directory: &File, name: &CStr) -> nix::Result<()> {
+    nix::ioctl_write_ptr!(subvolume_create, 0x94, 14, SubvolumeArguments);
+    let arguments = SubvolumeArguments::new(name)?;
+    // SAFETY: the structure is the one that the kernel expects
+    unsafe { subvolume_create(directory.as_raw_fd(), &arguments) }?;
+    Ok(())
+}
+
 const _: () = {
+    assert!(size_of::<SubvolumeArguments>() == 4096);
     assert!(size_of::<SearchArguments>() == 4096 && offset_of!(SearchArguments, buffer) == 104);
     assert!(size_of::<LookupArguments>() == 4096);
     assert!(size_of::<FilesystemInfo>() == 1024);
