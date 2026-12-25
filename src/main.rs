@@ -3,7 +3,16 @@
 // Until the port from D is complete, some functions don't have callers yet
 #![allow(dead_code)]
 
+mod abbreviate;
+mod arena;
+mod disk_map;
+mod names;
 mod options;
+mod paths;
+#[cfg(test)]
+mod probe;
+mod random;
+mod rules;
 mod units;
 
 use std::io;

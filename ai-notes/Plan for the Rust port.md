@@ -70,7 +70,9 @@ If a decision is missing, choose what the D program does, and add the question t
 - The order of `seenAs`, and of the paths in a group.
 - The last digit of a size that is exactly halfway between two printed values, and the sector (`sampleIndexToSector`) of a few extreme positions, both caused by 80-bit `real`. The positions themselves must be the same.
 - The order of rows with equal sizes in the text output, where D's sort is unstable. Break ties by name.
-- The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay.
+- The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay. All of them are checked before anything else happens: D notices a wrong `--min-resolution` only when it knows the size of the filesystem, and an unknown extension after `--export` only at the end.
+- Sizes and durations in options are plain decimal numbers (D also takes hexadecimal ones, `inf`, and exponents). A size is rounded to whole bytes.
+- Patterns after `--prefer` and `--ignore`, where doing it right takes less code: `*.log` matches `x.log.log`, `**` at the start of a pattern works (in D, such a rule never matches), and a set with an unknown or unclosed class, such as `[[:foo:]]`, ends at its first `]`.
 - Bugs that can't happen with the new data model.
 - Deletion is stricter: see step 8.
 
@@ -81,8 +83,8 @@ Add to this list before you accept another difference.
 | # | Step | D code | Status |
 |---|---|---|---|
 | 1 | Tools for comparing | | done |
-| 2 | Crate, options, packages | `main.d` (options) | |
-| 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | |
+| 2 | Crate, options, packages | `main.d` (options) | done, except the VM test, which needs step 7 |
+| 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | done |
 | 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | |
 | 5 | Files and text output | `binexp.d`, `impexp.d` | |
 | 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | |
@@ -111,7 +113,7 @@ Make the static builds with prebuilt targets from [fenix](https://github.com/nix
 
 ### 3. Pure functions
 
-Sizes and durations (parse and print), glob rules, the order and the printed form of paths, shortening of paths, random numbers and sample positions. Compare on at least 100,000 generated inputs for each, using a small D program that imports btdu's modules and prints the results.
+Sizes and durations (parse and print), glob rules, the order and the printed form of paths, shortening of paths, random numbers and sample positions. Compare on at least 100,000 generated inputs for each: `port/probe.py` gives them to a small D program that imports btdu's modules (`port/probe.d`), and to the Rust test in `src/probe.rs`, which has the accepted differences. Step 9 deletes these too.
 
 ### 4. Tree and groups
 

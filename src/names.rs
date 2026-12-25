@@ -1,0 +1,287 @@
+//! Trees of names, such as directories with the files in them.
+
+use std::cmp::Ordering;
+use std::iter;
+
+use crate::arena::{Arena, Id};
+
+/// Up to this many bytes of a name are stored in the node itself.
+const INLINE: usize = 23;
+
+/// The name of a node: its bytes, or where they are if there are more than [`INLINE`].
+#[derive(Clone, Copy)]
+struct Name {
+    /// The number of bytes, or [`Name::LONG`].
+    length: u8,
+    /// The bytes, or for a long name the start and the end in [`NameTree::long_names`].
+    bytes: [u8; INLINE],
+}
+
+impl Name {
+    const LONG: u8 = u8::MAX;
+}
+
+pub type NodeId<D, T> = Id<D, Node<D, T>>;
+
+/// An entry in a [`NameTree`], with whatever else the tree is for in `data`.
+pub struct Node<D, T> {
+    parent:       Option<NodeId<D, T>>,
+    first_child:  Option<NodeId<D, T>>,
+    next_sibling: Option<NodeId<D, T>>,
+    name: Name,
+    pub data: T,
+}
+
+/// A tree of names. Its root has an empty name.
+///
+/// Names are bytes, because Linux doesn't require them to be UTF-8. A name that starts with a NUL
+/// byte isn't the name of a file. It stands for something else, such as the kind of a chunk.
+pub struct NameTree<D, T> {
+    nodes: Arena<D, Node<D, T>>,
+    long_names: Vec<u8>,
+    root: NodeId<D, T>,
+}
+
+impl<D, T> NameTree<D, T> {
+    /// Makes a tree that has only a root.
+    pub fn new(root: T) -> NameTree<D, T> {
+        let mut nodes = Arena::new();
+        let name = Name { length: 0, bytes: [0; INLINE] };
+        let root = nodes.push(Node { parent: None, first_child: None, next_sibling: None, name, data: root });
+        NameTree { nodes, long_names: Vec::new(), root }
+    }
+
+    pub fn root(&self) -> NodeId<D, T> {
+        self.root
+    }
+
+    /// The number of nodes, including the root and nodes that were unlinked.
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// All nodes, in the order in which they were made. The root is the first.
+    pub fn ids(&self) -> impl DoubleEndedIterator<Item = NodeId<D, T>> + use<D, T> {
+        self.nodes.ids()
+    }
+
+    pub fn data(&self, node: NodeId<D, T>) -> &T {
+        &self.nodes[node].data
+    }
+
+    pub fn data_mut(&mut self, node: NodeId<D, T>) -> &mut T {
+        &mut self.nodes[node].data
+    }
+
+    pub fn name(&self, node: NodeId<D, T>) -> &[u8] {
+        let name = &self.nodes[node].name;
+        if name.length != Name::LONG {
+            return &name.bytes[..usize::from(name.length)];
+        }
+        let position = |at: usize| {
+            u64::from_le_bytes(name.bytes[at..at + 8].try_into().expect("a u64 has 8 bytes")) as usize
+        };
+        &self.long_names[position(0)..position(8)]
+    }
+
+    pub fn parent(&self, node: NodeId<D, T>) -> Option<NodeId<D, T>> {
+        self.nodes[node].parent
+    }
+
+    /// The nodes in a directory, in the order in which they were added.
+    pub fn children(&self, node: NodeId<D, T>) -> impl Iterator<Item = NodeId<D, T>> {
+        iter::successors(self.nodes[node].first_child, |&child| self.nodes[child].next_sibling)
+    }
+
+    /// The node, its parent, and so on up to the root.
+    pub fn ancestors(&self, node: NodeId<D, T>) -> impl Iterator<Item = NodeId<D, T>> + Clone {
+        iter::successors(Some(node), |&node| self.nodes[node].parent)
+    }
+
+    /// The names that lead from the root to the node. The root's own name isn't among them.
+    pub fn path(&self, node: NodeId<D, T>) -> Vec<&[u8]> {
+        let mut names: Vec<_> = self.ancestors(node).map(|node| self.name(node)).collect();
+        names.pop();
+        names.reverse();
+        names
+    }
+
+    pub fn find(&self, parent: NodeId<D, T>, name: &[u8]) -> Option<NodeId<D, T>> {
+        self.children(parent).find(|&child| self.name(child) == name)
+    }
+
+    /// Makes a node that knows its parent, but that the parent's children don't include.
+    pub fn add_unlisted(&mut self, parent: NodeId<D, T>, name: &[u8], data: T) -> NodeId<D, T> {
+        let mut bytes = [0; INLINE];
+        let mut length = name.len() as u8;
+        if name.len() <= INLINE {
+            bytes[..name.len()].copy_from_slice(name);
+        } else {
+            length = Name::LONG;
+            bytes[..8].copy_from_slice(&(self.long_names.len() as u64).to_le_bytes());
+            self.long_names.extend_from_slice(name);
+            bytes[8..16].copy_from_slice(&(self.long_names.len() as u64).to_le_bytes());
+        }
+        let name = Name { length, bytes };
+        self.nodes.push(Node { parent: Some(parent), first_child: None, next_sibling: None, name, data })
+    }
+
+    /// Finds the node `name` in `parent`, or adds it at the end.
+    pub fn find_or_add(&mut self, parent: NodeId<D, T>, name: &[u8]) -> NodeId<D, T>
+    where
+        T: Default,
+    {
+        assert!(!name.is_empty() && !name.contains(&b'/'), "{name:?} can't be the name of a file");
+        let mut last = None;
+        for child in self.children(parent) {
+            if self.name(child) == name {
+                return child;
+            }
+            last = Some(child);
+        }
+        let node = self.add_unlisted(parent, name, T::default());
+        match last {
+            Some(last) => self.nodes[last].next_sibling = Some(node),
+            None       => self.nodes[parent].first_child = Some(node),
+        }
+        node
+    }
+
+    /// Finds the node that `names` lead to from `start`, and adds what doesn't exist.
+    pub fn find_or_add_path<'a>(
+        &mut self,
+        start: NodeId<D, T>,
+        names: impl IntoIterator<Item = &'a [u8]>,
+    ) -> NodeId<D, T>
+    where
+        T: Default,
+    {
+        names.into_iter().fold(start, |node, name| self.find_or_add(node, name))
+    }
+
+    /// Takes a node out of its parent's children. The node itself, and what is below it, stay.
+    pub fn unlink(&mut self, node: NodeId<D, T>) {
+        let parent = self.nodes[node].parent.expect("the root can't be unlinked");
+        let next = self.nodes[node].next_sibling.take();
+        if self.nodes[parent].first_child == Some(node) {
+            self.nodes[parent].first_child = next;
+            return;
+        }
+        let previous = self
+            .children(parent)
+            .find(|&child| self.nodes[child].next_sibling == Some(node))
+            .expect("only a node that its parent lists can be unlinked");
+        self.nodes[previous].next_sibling = next;
+    }
+
+    /// Compares two paths name by name, from the root downwards.
+    pub fn compare(&self, a: NodeId<D, T>, b: NodeId<D, T>) -> Ordering {
+        if a == b {
+            return Ordering::Equal;
+        }
+        self.path(a).cmp(&self.path(b))
+    }
+
+    /// Appends the path to `out` as the interface shows it: with a slash before each name.
+    pub fn print(&self, node: NodeId<D, T>, out: &mut Vec<u8>) {
+        for name in self.path(node) {
+            out.push(b'/');
+            print_name(name, out);
+        }
+    }
+
+    /// The number of bytes that [`NameTree::print`] appends.
+    pub fn printed_length(&self, node: NodeId<D, T>) -> usize {
+        // The brackets around a special name take one byte more than its NUL
+        self.ancestors(node)
+            .map(|node| self.name(node))
+            .filter(|name| !name.is_empty())
+            .map(|name| 1 + name.len() + usize::from(is_special(name)))
+            .sum()
+    }
+}
+
+/// Whether a name stands for something else than a file.
+pub fn is_special(name: &[u8]) -> bool {
+    name.first() == Some(&0)
+}
+
+/// Appends a name to `out` as the interface shows it: special names in angle brackets.
+pub fn print_name(name: &[u8], out: &mut Vec<u8>) {
+    match name.strip_prefix(b"\0") {
+        Some(special) => out.extend([b"<", special, b">"].concat()),
+        None          => out.extend(name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Tree = NameTree<(), u8>;
+
+    fn names(path: &str) -> impl Iterator<Item = &[u8]> {
+        path.split('/').map(str::as_bytes)
+    }
+
+    fn printed(tree: &Tree, node: NodeId<(), u8>) -> String {
+        let mut out = Vec::new();
+        tree.print(node, &mut out);
+        assert_eq!(out.len(), tree.printed_length(node));
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn long_and_short_names_are_kept() {
+        let mut tree = Tree::new(0);
+        let lengths = [1, 22, 23, 24, 25, 254, 255, 256, 70000];
+        let nodes = lengths.map(|length| tree.find_or_add(tree.root(), &vec![b'x'; length]));
+        for (node, length) in nodes.into_iter().zip(lengths) {
+            assert_eq!(tree.name(node), vec![b'x'; length]);
+            assert_eq!(tree.find(tree.root(), &vec![b'x'; length]), Some(node));
+        }
+    }
+
+    #[test]
+    fn paths_are_added_once_and_children_keep_their_order() {
+        let mut tree = Tree::new(0);
+        let root = tree.root();
+        let c = tree.find_or_add_path(root, names("a/b/c"));
+        assert_eq!(tree.find_or_add_path(root, names("a/b/c")), c);
+        let b = tree.parent(c).unwrap();
+        let others = ["z", "a", "\0X"].map(|name| tree.find_or_add(b, name.as_bytes()));
+        assert_eq!(tree.children(b).collect::<Vec<_>>(), [c, others[0], others[1], others[2]]);
+        assert_eq!(tree.len(), 7);
+        assert_eq!(printed(&tree, others[2]), "/a/b/<X>");
+        assert_eq!(printed(&tree, root), "");
+
+        for unlinked in [others[0], c, others[2], others[1]] {
+            tree.unlink(unlinked);
+            assert!(!tree.children(b).any(|child| child == unlinked));
+        }
+        assert_eq!(tree.children(b).count(), 0);
+        assert_eq!(printed(&tree, c), "/a/b/c");
+        assert_ne!(tree.find_or_add(b, b"c"), c);
+    }
+
+    #[test]
+    fn paths_are_compared_name_by_name() {
+        let mut tree = Tree::new(0);
+        let sorted = ["\0X", "a", "a/b", "a/b/c", "a/c", "a-b", "ab", "b", "\u{e9}"];
+        let nodes = sorted.map(|path| tree.find_or_add_path(tree.root(), names(path)));
+        for (i, &a) in nodes.iter().enumerate() {
+            assert_eq!(tree.compare(tree.root(), a), Ordering::Less);
+            for (j, &b) in nodes.iter().enumerate() {
+                assert_eq!(tree.compare(a, b), i.cmp(&j), "{} and {}", sorted[i], sorted[j]);
+            }
+        }
+        let twin = tree.add_unlisted(tree.root(), b"a", 0);
+        assert_eq!(tree.compare(twin, nodes[1]), Ordering::Equal);
+        assert_ne!(twin, nodes[1]);
+    }
+
+    #[test]
+    fn nodes_are_small() {
+        assert_eq!(size_of::<Node<(), ()>>(), 36);
+    }
+}
