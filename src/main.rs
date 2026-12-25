@@ -194,8 +194,10 @@ fn run(options: Options) -> Result<(), String> {
         sample(&mut data, &mut sampler, &signals, &rules)?;
     }
     sampler.stop();
-    // From here on, Ctrl+C ends btdu at once
-    drop(signals);
+    // From here on, Ctrl+C ends btdu at once, unless that would lose new samples
+    if data.live.is_none() {
+        drop(signals);
+    }
     if options.headless && !options.du && export_options.is_none() {
         export(&data, ExportFormat::Human, false, None)?;
     }
