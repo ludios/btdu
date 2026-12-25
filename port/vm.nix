@@ -17,7 +17,7 @@ in
   nodes.machine = {
     boot.supportedFilesystems = [ "btrfs" ];
     environment.systemPackages = [ btdu pkgs.tmux ];
-    virtualisation = { emptyDiskImages = [ 1024 1024 ]; memorySize = 2048; cores = 4; };
+    virtualisation = { emptyDiskImages = [ 1024 1024 ]; memorySize = 2048; };
   };
   skipTypeCheck = true;
   skipLint = true;
