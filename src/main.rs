@@ -5,6 +5,7 @@
 
 mod abbreviate;
 mod arena;
+mod dataset;
 mod disk_map;
 mod names;
 mod options;

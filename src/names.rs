@@ -159,19 +159,23 @@ impl<D, T> NameTree<D, T> {
         names.into_iter().fold(start, |node, name| self.find_or_add(node, name))
     }
 
-    /// Takes a node out of its parent's children. The node itself, and what is below it, stay.
-    pub fn unlink(&mut self, node: NodeId<D, T>) {
-        let parent = self.nodes[node].parent.expect("the root can't be unlinked");
-        let next = self.nodes[node].next_sibling.take();
-        if self.nodes[parent].first_child == Some(node) {
-            self.nodes[parent].first_child = next;
-            return;
+    /// Drops children for which `keep` returns false. The nodes, and what is below them, stay.
+    pub fn retain_children(&mut self, parent: NodeId<D, T>, mut keep: impl FnMut(&Self, NodeId<D, T>) -> bool) {
+        let children: Vec<_> = self.children(parent).collect();
+        let kept: Vec<_> = children.into_iter().filter(|&child| keep(self, child)).collect();
+        self.nodes[parent].first_child = kept.first().copied();
+        for (index, &child) in kept.iter().enumerate() {
+            self.nodes[child].next_sibling = kept.get(index + 1).copied();
         }
-        let previous = self
-            .children(parent)
-            .find(|&child| self.nodes[child].next_sibling == Some(node))
-            .expect("only a node that its parent lists can be unlinked");
-        self.nodes[previous].next_sibling = next;
+    }
+
+    /// The deepest node that contains both, which can be one of them.
+    pub fn common_ancestor(&self, a: NodeId<D, T>, b: NodeId<D, T>) -> NodeId<D, T> {
+        let depth_a = self.ancestors(a).count();
+        let depth_b = self.ancestors(b).count();
+        let above_a = self.ancestors(a).skip(depth_a.saturating_sub(depth_b));
+        let above_b = self.ancestors(b).skip(depth_b.saturating_sub(depth_a));
+        above_a.zip(above_b).find(|(a, b)| a == b).expect("the root contains everything").0
     }
 
     /// Compares two paths name by name, from the root downwards.
@@ -255,10 +259,15 @@ mod tests {
         assert_eq!(printed(&tree, others[2]), "/a/b/<X>");
         assert_eq!(printed(&tree, root), "");
 
-        for unlinked in [others[0], c, others[2], others[1]] {
-            tree.unlink(unlinked);
-            assert!(!tree.children(b).any(|child| child == unlinked));
-        }
+        assert_eq!(tree.common_ancestor(c, others[0]), b);
+        assert_eq!(tree.common_ancestor(c, c), c);
+        assert_eq!(tree.common_ancestor(tree.parent(b).unwrap(), c), tree.parent(b).unwrap());
+
+        tree.retain_children(b, |tree, child| tree.name(child) != b"z" && child != others[2]);
+        assert_eq!(tree.children(b).collect::<Vec<_>>(), [c, others[1]]);
+        tree.retain_children(b, |_, child| child != c);
+        assert_eq!(tree.children(b).collect::<Vec<_>>(), [others[1]]);
+        tree.retain_children(b, |_, _| false);
         assert_eq!(tree.children(b).count(), 0);
         assert_eq!(printed(&tree, c), "/a/b/c");
         assert_ne!(tree.find_or_add(b, b"c"), c);

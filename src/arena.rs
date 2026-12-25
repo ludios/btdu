@@ -93,6 +93,10 @@ impl<D, T> Arena<D, T> {
         self.items.len()
     }
 
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.items.iter_mut()
+    }
+
     /// The ids of all items, in the order in which they were added.
     pub fn ids(&self) -> impl DoubleEndedIterator<Item = Id<D, T>> + use<D, T> {
         (0..self.items.len()).map(Id::new)

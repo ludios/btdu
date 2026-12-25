@@ -1,6 +1,7 @@
 //! Paths in the filesystem, which can lead through several subvolumes.
 
 use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
 
 use crate::arena::{Arena, Id};
 use crate::names::{NameTree, NodeId, is_special, print_name};
@@ -42,6 +43,12 @@ impl<D> PartialEq for GlobalPath<D> {
 }
 
 impl<D> Eq for GlobalPath<D> {}
+
+impl<D> Hash for GlobalPath<D> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key().hash(state);
+    }
+}
 
 /// The names of files and subvolumes in one dataset.
 pub struct Paths<D> {

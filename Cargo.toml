@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 clap_mangen = "0.3"
+hashbrown = "0.17"
 rand_mt = "6"
 
 [lints.clippy]

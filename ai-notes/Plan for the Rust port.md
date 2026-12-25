@@ -73,7 +73,10 @@ If a decision is missing, choose what the D program does, and add the question t
 - The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay. All of them are checked before anything else happens: D notices a wrong `--min-resolution` only when it knows the size of the filesystem, and an unknown extension after `--export` only at the end.
 - Sizes and durations in options are plain decimal numbers (D also takes hexadecimal ones, `inf`, and exponents). A size is rounded to whole bytes.
 - Patterns after `--prefer` and `--ignore`, where doing it right takes less code: `*.log` matches `x.log.log`, `**` at the start of a pattern works (in D, such a rule never matches), and a set with an unknown or unclosed class, such as `[[:foo:]]`, ends at its first `]`.
-- Bugs that can't happen with the new data model.
+- Bugs that can't happen with the new data model:
+	- A file that btdu also saw as a directory counts the samples of both. The D program's release build ignores what is in the directory.
+	- The number of groups with one sample stays right when a deletion makes groups equal.
+	- A deletion takes the deleted paths out of the tree under every profile, not only under the selected one.
 - Deletion is stricter: see step 8.
 
 Add to this list before you accept another difference.
@@ -85,7 +88,7 @@ Add to this list before you accept another difference.
 | 1 | Tools for comparing | | done |
 | 2 | Crate, options, packages | `main.d` (options) | done, except the VM test, which needs step 7 |
 | 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | done |
-| 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | |
+| 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | done |
 | 5 | Files and text output | `binexp.d`, `impexp.d` | |
 | 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | |
 | 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | |
@@ -119,7 +122,7 @@ Sizes and durations (parse and print), glob rules, the order and the printed for
 
 `Arena`, names, `SubPath`, `GlobalPath`, nodes, groups, marks, and the operations: add samples, rebuild, evict, restart.
 
-Test with random runs against brute force, as the unit test "Random deletions give the same tree as computing it from the remaining paths" in `subproc.d` does, but check represented, shared, exclusive and distributed samples, offsets, durations and marks, with and without `--expert`.
+Test with random runs against brute force, as the unit test "Random deletions give the same tree as computing it from the remaining paths" in `subproc.d` does, but check represented, shared, exclusive and distributed samples, offsets, durations and marks, with and without `--expert`. The test is in `src/dataset/tests.rs`; the environment variables `FIRST` and `RUNS` choose the seeds, and 300,000 of them passed.
 
 ### 5. Files and text output
 
