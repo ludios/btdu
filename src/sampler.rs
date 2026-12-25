@@ -36,7 +36,7 @@ fn names(path: &[u8]) -> impl Iterator<Item = &[u8]> {
 /// Adds what a worker found out about a subvolume. `place` is where it is.
 fn add_subvolume(main: &mut Dataset<Main>, id: u64, place: Option<SubvolumePlace>) {
     if main.subvolumes.contains_key(&id) {
-        // Another worker was faster
+        // Another worker has already found it
         return;
     }
     let sub_paths = &mut main.paths.sub_paths;
@@ -423,7 +423,7 @@ mod tests {
         for (id, place) in [
             (TOP_LEVEL, None), (256, place(5, "home")), (257, place(256, "a//b/snapshot")), (300, None), (ROOT_TREE, None),
             (301, place(300, "nested")),
-            // From another worker, after a rename
+            // Another worker found it too, after it was renamed
             (256, place(5, "new")),
         ] {
             add_subvolume(main, id, place);
@@ -585,7 +585,7 @@ mod tests {
         let start = [Message::Start { total_size: 1 }, top.clone(), file("before")];
         let first = [file("late"), late(300), Message::Forgot, top.clone(), late(301), file("between")];
         let second = [Message::Forgot, top, file("after")];
-        let ask = "head -c 1 > /dev/null";
+        let ask = "dd bs=1 count=1 > /dev/null 2>&1";
         let then = format!("{ask}; {}; {ask}; {}; exec sleep 600", send(&first), send(&second));
         let mut sampler = sampler(no_limits(), vec![worker(&start, &then)]);
         let mut data = new_data();
