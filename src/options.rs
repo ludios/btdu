@@ -231,7 +231,11 @@ Please report defects and enhancement requests to the GitHub issue tracker:
 
 .I https://github.com/ludios/btdu/issues
 .SH AUTHORS
-\\fBbtdu\\fR is written by Vladimir Panteleev <btdu@c\\fRy.m\\fRd> and contributors:
+\\fBbtdu\\fR was written in D by Vladimir Panteleev and contributors:
+
+.I https://github.com/CyberShadow/btdu
+
+This is a port of it to Rust:
 
 .I https://github.com/ludios/btdu/graphs/contributors
 ";

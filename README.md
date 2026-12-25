@@ -62,7 +62,9 @@ Use cases
 This fork
 ---------
 
-This is a port to Rust of [Vladimir Panteleev's btdu](https://github.com/CyberShadow/btdu), which is written in D. Packages of distributions, and [the releases there](https://github.com/CyberShadow/btdu/releases), are the original program. The differences that matter most:
+This is a port to Rust of [Vladimir Panteleev's btdu](https://github.com/CyberShadow/btdu), which is written in D. Packages of distributions, and [the releases there](https://github.com/CyberShadow/btdu/releases), are the original program. Please [report bugs](https://github.com/ludios/btdu/issues) in the port here, and not to upstream.
+
+The differences that matter most:
 
 - It loads and exports large files up to a hundred times faster, needs less memory, and takes more samples per second.
 - It doesn't import JSON exports, only binary ones (`.btdu`). To look at an old JSON export, use the original program.

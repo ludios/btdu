@@ -815,8 +815,10 @@ impl Browser {
                 "\nPress [q] to exit this help screen and return to btdu.\n\n\
                  For terminology explanations, see:\n\
                  https://github.com/ludios/btdu/blob/prime/CONCEPTS.md\n\n\
-                 https://github.com/ludios/btdu\n\
-                 Created by: Vladimir Panteleev <https://cy.md/>\n\n",
+                 To report bugs in this port to Rust:\n\
+                 https://github.com/ludios/btdu/issues\n\n\
+                 Original program by:\n\
+                 Vladimir Panteleev <https://cy.md/>\n\n",
             );
         });
     }

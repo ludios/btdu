@@ -130,7 +130,7 @@
       #
       # Usage (in your system flake):
       #
-      #   inputs.btdu.url = "git+file:///path/to/this/repository";
+      #   inputs.btdu.url = "github:ludios/btdu";
       #   ...
       #   nixosSystem {
       #     modules = [
