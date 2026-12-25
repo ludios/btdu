@@ -1,61 +1,73 @@
 # Data model for the Rust port
 
-How the nodes in `paths.d` and `state.d` refer to each other in the port. Sizes are for 64-bit; assert them at compile time.
+How the nodes in `paths.d` and `state.d` refer to each other in the port, and who owns them. Decided 2026-12-25. Line numbers refer to 913c80ebb553. Sizes are for 64-bit; assert them at compile time under `#[cfg(target_pointer_width = "64")]`.
 
-## Decided 2026-12-25: typed `u32` ids into `Vec`s, not pointers
+	struct App {
+	    main:     Dataset<Main>,
+	    baseline: Option<Dataset<Baseline>>,  // --compare
+	}
 
-`Id<T>` wraps a `NonZeroU32` (position + 1), so an optional link takes 4 bytes. `Arena<T>` wraps a `Vec<T>` and can only append, look up, iterate and be cleared as a whole: nodes are never removed one at a time, because the UI keeps pointing at deleted ones. Together they are about 40 lines without `unsafe`.
+`Dataset<D>` owns its tree nodes, aggregates, `SubPath`s, subvolume roots, groups and links, each in an `Arena<D, T>`. `Main` and `Baseline` are empty types, so using an id of the main data on the baseline is a compile error (tried).
+
+## Typed `u32` ids into `Vec`s, not pointers
+
+`Id<D, T>` wraps a `NonZeroU32` (position + 1), so an optional link takes 4 bytes. `Arena<D, T>` wraps a `Vec<T>` and can only append, look up and iterate: nodes are never removed one at a time, because the UI keeps pointing at deleted ones. Together they are about 40 lines without `unsafe`.
 
 What rules out the others:
 
-- **References (`&'a Node` with `Cell`)**: a restart of live sampling must free all groups, which `&'static` can't do, and with `&'a` the struct that owns the nodes would borrow from itself. In a prototype with 1.92 million nodes, the peak was 131 MiB, and 102 MiB with ids.
-- **Raw pointers**: links are 8 bytes, as with references, and every use needs `unsafe`.
+- **References (`&'a Node` with `Cell`)**: tree nodes survive a restart of sampling, but the groups that they lead to must be freed. A node can't keep a reference to something that is freed before it, so the links would need a table of their own, and the struct that owns everything would borrow from itself. In a prototype with 1.92 million nodes, the peak was 131 MiB, and 102 MiB with ids.
+- **Raw pointers**: links are 8 bytes, as with references, and following one needs `unsafe`.
 - **Crates**: an optional id takes 8 bytes with `la-arena` and `slotmap` (measured), and `slotmap` pays for removal, which we don't do. `cranelift-entity` would work, with a separate `PackedOption` type, but replaces only those 40 lines.
 
 Rules:
 
-- `push` checks the conversion to `u32` and stops the program with "too many ..." when it fails. The first table to get there would be the links below, with `--expert`, when paths, nodes and links take 86 GB; D needs 137 GB for the same data.
-- Offsets into `Vec`s that hold runs of items (the paths of all groups, name bytes) are `usize`, because 2^32 paths are only 34 GB.
-- Only the arena module converts between ids and integers. If a growing `Vec` ever costs too much memory (or address space, on armv6l), store fixed chunks inside `Arena`; callers don't change.
-- An id isn't an index in a `.btdu` file. The reader must translate, because old files can contain a `SubPath` twice.
+- `push` checks that position + 1 fits in a `u32`, and otherwise stops the program with "too many ...".
+- Offsets into `Vec`s that hold runs of items (the paths of all groups, the bytes of long names) are `usize`, because 2^32 paths are only 34 GB.
+- Only the arena module converts between ids and integers. If a growing `Vec` ever costs too much memory, store fixed chunks inside `Arena`; callers don't change.
+- **Names** take 24 bytes with an alignment of 1: a length byte, then up to 23 bytes inline, or the offset and length of a longer name, packed as bytes. With an aligned `usize` inside, `SubPath` would grow to 40 bytes.
 
 | | D | Rust |
 |---|---|---|
-| `BrowserPath` | 80 | 48 |
+| `BrowserPath` | 80 | 48 (with a 4-byte id for its `AggregateData`) |
 | `SubPath` | 48 | 36 |
 | `GlobalPath` | 16 | 8 |
 
-## Decided 2026-12-25: how a node finds its groups
+## How a node finds its groups
 
-Today `PathData.next` leads to a group, and each step scans all paths of that group to find the node's place in it, then again to count how often the node occurs. Instead, each node heads a list of links, `Link { group, next }`, 8 bytes each. Linking a group adds one link for each of its paths that has a node, so a node that occurs twice in a group gets two adjacent links. Other code sees only this:
+In D, `PathData.next` leads to a group, and each step scans the paths of that group to find the node's place in it. Counting how often the node occurs is another scan. Instead, each node heads a list of links, `Link { group, next }`, 8 bytes each. A group adds one link for each of its paths that has a node, all at once, so a node that occurs twice in a group gets two adjacent links. Other code sees only this:
 
-	/// Each group with a path at `node`, once, with the number of its paths there.
-	fn groups_at(&self, node: NodeId) -> impl Iterator<Item = (GroupId, u32)>;
+	/// The groups linked to `node`, each once, with the number of its links there. Without --expert, only the
+	/// representative path of a group is linked, so the number is 1. Groups that were merged into others have 0 samples.
+	fn groups_at(&self, node: Id<D, Node<D>>) -> impl Iterator<Item = (Id<D, Group<D>>, u32)>;
 
-- A link leads to a group, never to a position in its list of paths, because eviction shifts those.
-- A group stores the node of its representative. With `--expert`, a second `Vec` has the node of every path. Without it, the other paths don't need anything, although D allocates 16 empty bytes for each.
-- Per path: 8 bytes by default, 20 with `--expert`; D needs 32 in both cases (16 on armv6l).
-- `rustc` compiled this, and the shared and exclusive counts agreed with brute force for 20,000 random groups. That test didn't cover eviction.
+A group stores the index of its representative path and the node of that path. With `--expert`, a second `Vec` has the node of every path. Rules that keep the counts right:
 
-Nobody has measured how many groups a real node has or how many paths a real group has. Change the storage behind `groups_at` if real exports show that something else is smaller.
+- **Linking:** link a group only while it has 0 samples. Then add the samples to the group and to the totals above it in one step. This replaces the order of phases that D needs, because a total that is copied from the children in between doesn't include the new samples.
+- **Deletion**, after marking the nodes:
+	1. For every group that has a deleted path, take its samples out of the totals and out of the group, and keep them aside.
+	2. Empty the link lists of the deleted nodes. They lead only to those groups.
+	3. For each of those groups: remove the deleted paths, choose the representative, find or add the group in the set, link it if it isn't linked there, and put the samples back.
+- **Rebuild:** drop all links, set the totals to 0, and link each group again. Skip this for a dataset from a JSON export, which has totals but no groups; D erases its numbers.
+- **Restart:** replace the arenas of the groups, links, paths and `SubPath`s by new ones (`Vec::clear` would keep the memory), and empty the link lists of the tree nodes. The tree nodes, their ids, marks and names stay, so their long names must be stored apart from those of the `SubPath`s.
 
-## Decided 2026-12-25: the three special nodes
+A throwaway Rust program followed these rules for 20,000 random runs with 175,000 deletions, rebuilds under another rule, and restarts. The represented samples of every node, and the shared and exclusive samples of every leaf, always agreed with brute force, with and without `--expert`. It failed at once without step 2. It didn't cover offsets, durations or marks. Write such a test for the port too.
 
-`subPathRoot` and each `browserRoot` are the first item of their arena, and have `parent: None`. `marked` isn't a node: it never has a name, parent or children, and 14 places compare a node with its address. It becomes a struct of totals, and "the UI is showing the marks" becomes a variant of an enum that says what the UI is showing.
+Memory: 8 bytes for each path of a group plus 8 for each group; with `--expert`, 20 for each path. D needs 32 for each path (16 on armv6l). We don't have numbers from real exports on how many groups a node has or how many paths a group has. Change the storage behind `groups_at` if they show that something else is smaller.
 
-## Decided by the user 2026-12-25: the `--compare` baseline has arenas of its own
+## Special nodes
 
-	struct App {
-	    main:     Dataset<Main>,
-	    baseline: Option<Dataset<Baseline>>,
-	}
+`subPathRoot` and `browserRoot` are the first item of their arena in each dataset, and have `parent: None`. `marked` isn't a node: it never has a name, parent or children, and 14 places compare a node with its address. It becomes an `AggregateData` plus `markTotalSamples`, and "the UI is showing the marks" becomes a variant of an enum that says what the UI is showing.
 
-`Dataset<D>` owns its nodes, `SubPath`s, subvolume roots, groups and links, and its ids are `Id<D, T>`, so using an id of the main data on the baseline is a compile error (tried with `rustc`).
+## `.btdu` files
 
-- D allocates the nodes of both from shared arenas. This is why a `.btdu` export made after `--compare` with a `.btdu` baseline contains the baseline's file names; in the port, that can't happen. It is a deliberate difference from D's output.
-- The shared arenas don't save memory in D: `binexp.d:795` creates each imported `SubPath` without adding it to its parent's children, so nothing else ever finds it.
-- One module looks up a node of the main tree in the baseline, by name, as `findInCompareTree` does. Nothing outside it keeps baseline ids.
-- Items that only the baseline has still get an empty node in the main tree, as in D, so that the UI can point at them.
-- A restart of sampling can also drop the main `SubPath`s, which D keeps, because the UI holds only ids of tree nodes.
+- Ids aren't the indices in the file. The reader and the writer both translate: `subPathRoot` is -1 in the file and isn't in its table.
+- The reader keeps two equal `SubPath`s apart, as D does, because merging them changes `seenAs`.
+- **The writer writes only the `SubPath`s that a root or a group of the main data uses.** This is a deliberate difference from D, which writes its whole `SubPath` arena, shared by both datasets, so an export made after `--compare` with a `.btdu` baseline contains the baseline's file names. Files with that leak exist, so a separate arena alone isn't enough. After a restart, D also writes the names from before it.
+- Sharing the arena doesn't make D reuse `SubPath`s: `visitSubPaths` in `binexp.d` creates each imported one without adding it to its parent's children, so a lookup by name never finds it.
 
-Rejected: **one tree with numbers for both datasets.** It wouldn't need the lookup or the empty nodes, but about 20 loops over children would each have to skip items that only the other dataset has, and a path that was a file in one and is a directory in the other would break the rule that a node has either groups or children. Reconsider it if comparing grows, for example to more than two datasets.
+## Comparing with the baseline
+
+The user chose separate arenas for the baseline over one tree with numbers for both datasets, and over arenas shared by both as in D.
+
+- One module knows both datasets. It finds the baseline's node for a node of the main tree by following the names from the root, as `findInCompareTree` does. Don't remember that a node wasn't found: a rebuild can add nodes to the baseline, and D then keeps showing "(new)".
+- **Not decided: what represents an item that only the baseline has.** D adds an empty node to the main tree when the UI or the text export lists the directory.
