@@ -62,7 +62,7 @@ Checked in this repository's source:
 - **Asserts.** The packages that users run (`nix build`, and the static builds) are release builds, which removes D's asserts, except `assert(false)` and `assert(0)`: those still stop the program, so they become `unreachable!()`, never `debug_assert!`. Choose `assert!` or `debug_assert!` for the others: 65 outside the unittests. `debug(check)` could become a cargo feature.
 - **File names are bytes.** The D uses `const(char)[]` without validating UTF-8 when it reads them. Use `Vec<u8>` / `&[u8]`, not `String`. Pin down with a test what the JSON export does with invalid UTF-8.
 - **Messages borrow from the read buffer.** `deserialize` in `proto.d` returns slices into `buf`, so the Rust messages need a lifetime, or must copy. `serialize` also writes structs as raw memory, including padding, and `deserialize` reads fields at unaligned addresses, because names of any length can come before them. Both are undefined behavior if done the same way in Rust. Both ends are the same binary, so the wire format may change.
-- **The tree is raw pointers** (`parent`, `firstChild`, `nextSibling`, `SharingGroup*`) into allocators. `u32` indices into `Vec`s would avoid lifetimes and `unsafe`, halve the links, and make the pointer → index lookup of `IndexedSlabAllocator` unnecessary. Decide this first, because everything else depends on it.
+- **The tree is raw pointers** (`parent`, `firstChild`, `nextSibling`, `SharingGroup*`) into allocators. The port uses typed `u32` ids into `Vec`s instead: see [Data model for the Rust port.md](Data%20model%20for%20the%20Rust%20port.md).
 - **`-1` in a `ulong` doesn't always mean "none".** `Offset.logical` uses -1 for unallocated space and -2 for device slack (`proto.d`), and exports store those numbers. Use an enum there, and `Option` where -1 only means "none".
 - **`InlineString!23`** is a 24-byte union: up to 23 bytes inline, otherwise a slice. Memory per node matters here, so assert `size_of` for the node types at compile time.
 
@@ -81,7 +81,7 @@ General D knowledge, not checked against this code:
 Adapted from Bun's `phase-a-port` and `phase-e-proper-port`; not tried yet.
 
 	Port source/btdu/PATH.d to Rust.
-	1. Read `ai-notes/Porting D to Rust.md`, then all of PATH.d and its unittests. Follow the decisions about the data model that it links to; if one is missing, stop and ask.
+	1. Read `ai-notes/Porting D to Rust.md`, then all of PATH.d and its unittests. Follow the decisions in `ai-notes/Data model for the Rust port.md`; if one is missing, stop and ask.
 	2. List the observable behavior first, including errors, ordering, ties, empty input and non-UTF-8 names. Cite D file:line for each.
 	3. Port the unittests, then the code. Observable behavior stays the same, bugs included, except for the differences that the notes accept: list bugs, don't fix them.
 	4. Forbidden: todo!(), stubs, swallowed errors, `unsafe` to satisfy the borrow checker, `clone()` that is there only to make it compile, and String for file names. If a workaround needs a paragraph to justify it, the code is wrong.
