@@ -3,7 +3,7 @@
 //! All samples whose data the same paths use form a group. Groups are the truth. What the tree
 //! says about its items is computed from them, and can be computed again under other rules.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::iter;
 use std::mem;
@@ -12,7 +12,7 @@ use std::ops::Range;
 use hashbrown::{DefaultHashBuilder, HashTable};
 
 use crate::arena::{Arena, Id};
-use crate::names::{NameTree, NodeId, is_special};
+use crate::names::{NameTree, NodeId};
 use crate::paths::{GlobalPath, Paths};
 use crate::rules::PathRule;
 use crate::samples::{HISTORY, History, Offset, SampleData, SampleType};
@@ -179,6 +179,8 @@ pub struct Dataset<D> {
     pub subvolumes: BTreeMap<u64, Subvolume<D>>,
 
     groups: Arena<D, Group<D>>,
+    /// The nodes that paths of groups are relative to, also those of groups before a restart.
+    roots: HashSet<TreeNodeId<D>>,
     /// The paths of all groups, one group after another, and sorted by [`GlobalPath::key`] in each.
     group_paths: Vec<GlobalPath<D>>,
     /// With --expert, the node of each path in `group_paths`, or None if its group isn't linked.
@@ -211,6 +213,7 @@ impl<D> Dataset<D> {
             paths: Paths::new(),
             subvolumes: BTreeMap::new(),
             groups: Arena::new(),
+            roots: HashSet::new(),
             group_paths: Vec::new(),
             group_nodes: Vec::new(),
             known_groups: HashTable::new(),
@@ -408,6 +411,7 @@ impl<D> Dataset<D> {
     /// Adds a group without samples. `paths` are sorted by [`GlobalPath::key`].
     fn add_group(&mut self, root: TreeNodeId<D>, paths: &[GlobalPath<D>], representative: usize) -> GroupId<D> {
         assert!(representative < paths.len(), "a group has a representative");
+        self.roots.insert(root);
         let first_path = self.group_paths.len();
         self.group_paths.extend_from_slice(paths);
         if self.expert {
@@ -641,12 +645,11 @@ impl<D> Dataset<D> {
             }
             self.drop_paths(id, &is_kept, rules);
         }
-        // Only special nodes, such as the profile of a chunk, are above the root of the filesystem
-        let mut roots = vec![self.tree.root()];
-        while let Some(root) = roots.pop() {
-            roots.extend(self.tree.children(root).filter(|&child| is_special(self.tree.name(child))));
+        let roots = mem::take(&mut self.roots);
+        for &root in &roots {
             self.unlink_deleted(root, deleted);
         }
+        self.roots = roots;
 
         for (id, data) in evicted {
             let range = self.groups[id].path_range();

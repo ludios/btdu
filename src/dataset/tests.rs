@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use super::*;
+use crate::names::is_special;
 use crate::random::Random;
 use crate::rules::RuleKind;
 
@@ -217,10 +218,24 @@ impl Model {
     }
 }
 
+/// The path that represents a group. `rules` have at most one rule, which prefers paths.
+fn choose(paths: &[String], rules: &[PathRule]) -> String {
+    let is_preferred = |path: &str| {
+        let files: Vec<_> = names(path).filter(|name| !is_special(name)).collect();
+        rules.iter().any(|rule| rule.matches(&files))
+    };
+    let order = |path: &&String| {
+        let is_orphan = path.starts_with("\0TREE_");
+        (!is_preferred(path), is_orphan, path.len(), path.split('/').map(str::to_string).collect::<Vec<_>>())
+    };
+    paths.iter().min_by_key(order).unwrap().clone()
+}
+
 /// Runs random operations on a dataset and on a [`Model`], and compares them after each.
 fn run(seed: u32) -> [usize; 5] {
     const ROOTS: [&str; 2] = ["", "\0DATA/\0SINGLE/"];
-    const FILES: [&str; 9] = ["a", "b", "d/a", "d/b", "d/c", "d/e/a", "d/e/b", "s1/d/a", "s2/d/a"];
+    const FILES: [&str; 10] =
+        ["a", "b", "d/a", "d/b", "d/c", "d/e/a", "d/e/b", "s1/d/a", "s2/d/a", "\0TREE_9/d/a"];
     const DELETABLE: [&str; 13] =
         ["a", "b", "d", "d/a", "d/b", "d/c", "d/e", "d/e/a", "d/e/b", "s1", "s1/d", "s2/d/a", "none"];
     const PREFERRED: [&str; 5] = ["/", "/d", "/d/e/a", "/s2", "/b"];
@@ -374,12 +389,6 @@ fn run(seed: u32) -> [usize; 5] {
         assert_eq!(data.single_sample_group_count(), single, "{context}");
     }
     operations
-}
-
-/// The path that represents a group. `rules` have at most one rule, which prefers paths.
-fn choose(paths: &[String], rules: &[PathRule]) -> String {
-    let is_preferred = |path: &str| rules.iter().any(|rule| rule.matches(&names(path).collect::<Vec<_>>()));
-    paths.iter().min_by_key(|path| (!is_preferred(path), path.len(), path.split('/').collect::<Vec<_>>())).unwrap().clone()
 }
 
 #[test]
