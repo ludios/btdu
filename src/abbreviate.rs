@@ -1,6 +1,8 @@
 //! Shortens paths in a list so that they fit, and so that what distinguishes a path from its
 //! neighbors in the list stays readable.
 
+use unicode_width::UnicodeWidthChar;
+
 /// A part of a shortened path.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
@@ -15,24 +17,50 @@ struct Run {
     /// The separator before the first piece.
     separator: Option<char>,
     is_common: bool,
-    /// How many characters to show.
+    /// How many columns `text` needs.
+    full_width: usize,
+    /// How many columns to use.
     width: usize,
 }
 
-/// Parts of a text longer than this can be shortened to it: 2 characters, `…`, and 2 characters.
+/// Parts of a text longer than this can be shortened to it: 2 columns, `…`, and 2 columns.
 const SHORTEST: usize = 5;
 
-/// Leaves out characters in the middle of `text` if it is longer than `width`.
+/// How many columns a character needs.
+fn char_width(character: char) -> usize {
+    // A `?` is shown instead of a control character
+    character.width().unwrap_or(1)
+}
+
+fn text_width(text: &[char]) -> usize {
+    text.iter().copied().map(char_width).sum()
+}
+
+/// Counts how many of the first characters fit into `width` columns.
+fn count_fitting<'a>(text: impl Iterator<Item = &'a char>, width: usize) -> usize {
+    let mut needed = 0;
+    let fits = |&character: &&char| {
+        needed += char_width(*character);
+        needed <= width
+    };
+    text.take_while(fits).count()
+}
+
+/// Leaves out characters in the middle of `text` if it needs more than `width` columns.
 fn truncate_middle(text: &[char], width: usize) -> String {
-    if text.len() <= width {
+    if text_width(text) <= width {
         return text.iter().collect();
     }
     if width < 3 {
-        return text[..width].iter().collect();
+        return text[..count_fitting(text.iter(), width)].iter().collect();
     }
     let left  = (width - 1) / 2;
     let right = width - 1 - left;
-    text[..left].iter().chain(&['…']).chain(&text[text.len() - right..]).collect()
+    let start = &text[..count_fitting(text.iter(), left)];
+    let end   = &text[text.len() - count_fitting(text.iter().rev(), right)..];
+    // An accent whose character is hidden would appear on the ellipsis
+    let end = end.iter().skip_while(|&&character| char_width(character) == 0);
+    start.iter().chain(&['…']).chain(end).collect()
 }
 
 /// Splits `path` after each separator. Without separators, each character becomes a piece.
@@ -126,14 +154,14 @@ fn find_runs(path: &[char], neighbors: &[Vec<char>], separators: &str, shortest_
                 text.extend(after);
             }
         }
-        let width = text.len().min(SHORTEST);
-        runs.push(Run { text, separator, is_common: run[0], width });
+        let full_width = text_width(&text);
+        runs.push(Run { text, separator, is_common: run[0], full_width, width: full_width.min(SHORTEST) });
         separator = these.last().and_then(|(_, after)| *after);
     }
     runs
 }
 
-/// Shortens runs of a path until they fit into `width` characters.
+/// Shortens runs of a path until they fit into `width` columns.
 ///
 /// Returns None if they can't fit, or if a run that isn't common would have to be shortened, and
 /// `shorten_unique` is false.
@@ -141,25 +169,25 @@ fn fit(mut runs: Vec<Run>, width: usize, shorten_unique: bool) -> Option<Vec<Seg
     let separators = runs.iter().filter(|run| run.separator.is_some()).count();
     let smallest: usize = runs.iter().map(|run| run.width).sum();
     let mut spare = width.checked_sub(separators + smallest)?;
-    let for_unique: usize = runs.iter().filter(|run| !run.is_common).map(|run| run.text.len() - run.width).sum();
+    let for_unique: usize = runs.iter().filter(|run| !run.is_common).map(|run| run.full_width - run.width).sum();
     if for_unique > spare && !shorten_unique {
         return None;
     }
 
     for run in runs.iter_mut().filter(|run| !run.is_common) {
-        let more = spare.min(run.text.len() - run.width);
+        let more = spare.min(run.full_width - run.width);
         run.width += more;
         spare -= more;
     }
     // Share what is left between the common runs
     while spare > 0 {
-        let growing = runs.iter().filter(|run| run.is_common && run.width < run.text.len()).count();
+        let growing = runs.iter().filter(|run| run.is_common && run.width < run.full_width).count();
         if growing == 0 {
             break;
         }
         let share = spare.div_ceil(growing);
         for run in runs.iter_mut().filter(|run| run.is_common) {
-            let more = share.min(run.text.len() - run.width).min(spare);
+            let more = share.min(run.full_width - run.width).min(spare);
             run.width += more;
             spare -= more;
         }
@@ -175,7 +203,7 @@ fn fit(mut runs: Vec<Run>, width: usize, shorten_unique: bool) -> Option<Vec<Seg
     Some(segments)
 }
 
-/// Shortens `path` to at most `width` characters, if it is longer.
+/// Shortens `path` to at most `width` columns, if it needs more.
 ///
 /// `above` and `below` are the paths before and after it in the list, or None at the ends.
 pub fn abbreviate(path: &str, above: Option<&str>, below: Option<&str>, width: usize) -> Vec<Segment> {
@@ -186,7 +214,7 @@ pub fn abbreviate(path: &str, above: Option<&str>, below: Option<&str>, width: u
         let try_with = |separators, shortest_unique, shorten_unique| {
             fit(find_runs(&path, &neighbors, separators, shortest_unique), width, shorten_unique)
         };
-        if path.len() <= width {
+        if text_width(&path) <= width {
             if let Some(segments) = try_with("/", 1, false) {
                 return segments;
             }
@@ -220,7 +248,7 @@ mod tests {
     fn shorten(path: &str, above: &str, below: &str, width: usize) -> String {
         let segments = abbreviate(path, Some(above), Some(below), width);
         let text: String = segments.into_iter().map(|segment| segment.text).collect();
-        assert!(text.chars().count() <= width, "{text}");
+        assert!(text_width(&text.chars().collect::<Vec<_>>()) <= width, "{text}");
         text
     }
 
@@ -259,6 +287,20 @@ mod tests {
             "/very/long/path/with/many/segments/that/definitely/needs/another",
             40,
         );
+    }
+
+    #[test]
+    fn characters_can_need_several_columns_or_none() {
+        assert_eq!(shorten("/日本語", "", "", 7), "/日本語");
+        assert_eq!(shorten("/日本語", "", "", 6), "/…語");
+        assert_eq!(shorten("/日本語", "", "", 5), "/…語");
+        assert_eq!(shorten("/日本語", "", "", 2), "/");
+        // Each accent stays with its character
+        assert_eq!(shorten("ae\u{301}bce\u{301}d", "", "", 6), "ae\u{301}bce\u{301}d");
+        assert_eq!(shorten("ae\u{301}bce\u{301}d", "", "", 5), "ae\u{301}…e\u{301}d");
+        assert_eq!(shorten("ae\u{301}bce\u{301}d", "", "", 4), "a…e\u{301}d");
+        assert_eq!(shorten("ae\u{301}bce\u{301}d", "", "", 3), "a…d");
+        assert_eq!(shorten("/日本/語語語語/x", "/日本/語語語語/y", "", 11), "/日…語語/x");
     }
 
     #[test]

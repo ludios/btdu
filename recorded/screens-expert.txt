@@ -609,7 +609,7 @@
 34                                                            ║
 35              Path             │  %   │  Shared   │ Samples ║
 36  ─────────────────────────────┼──────┼───────────┼──────── ║
-37  {b}a-very-long-d…-not-fit/😀.t‐{} │ 100% │ ~767.0 MB │       2 ║
+37  {b}a-very-long-d…not-fit/😀.txt{} │ 100% │ ~767.0 MB │       2 ║
 38 • • • • • • • •  more - press {r}[{br}→{r}]{} to view • • • • • • • • •║
 --- Down
 --- Right
