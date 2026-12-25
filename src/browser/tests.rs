@@ -241,8 +241,12 @@ fn some_keys_need_the_caller() {
     session.press("O q");
     assert_eq!(session.message(), "Export cancelled.");
     assert_eq!(session.press("Right y"), Some(Request::Copy(b"/mnt/a b".to_vec())));
-    assert_eq!(session.press("Left Down y"), None);
+    assert_eq!(session.press("Left y"), Some(Request::Copy(b"/mnt".to_vec())));
+    assert_eq!(session.press("Down y"), None);
     assert_eq!(session.message(), "Cannot copy special node path");
+    session.data.main.fs_path = b"/".to_vec();
+    assert_eq!(session.press("Up y"), Some(Request::Copy(b"/".to_vec())));
+    assert_eq!(session.press("Right y"), Some(Request::Copy(b"/a b".to_vec())));
     for (key, request) in [('c', Request::Abort), ('z', Request::Suspend), ('l', Request::Redraw)] {
         assert_eq!(session.browser.handle_key(Key::Ctrl(key), &mut session.data), Some(request));
     }

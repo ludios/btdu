@@ -876,7 +876,7 @@ impl Browser {
     /// the screen.
     fn draw_plan(data: &Datasets, wand: &mut Wand, plan: &Plan, subject: Option<Subject>, height: i32) {
         let main = &data.main;
-        let print = |path: &[Vec<u8>]| String::from_utf8_lossy(&[&main.fs_path[..], &print_path(path)].concat()).into_owned();
+        let print = |path: &[Vec<u8>]| String::from_utf8_lossy(&main.absolute_path(&print_path(path))).into_owned();
         wand.write_markup("Are you sure you want to delete:\n\n");
         let is_list = plan.targets.len() > 1 || !plan.targets[0].exceptions.is_empty();
         let mut lines = Vec::new();
@@ -922,7 +922,7 @@ impl Browser {
 
     /// Writes the text of a popup. `height` is that of the screen.
     fn draw_popup_text(&self, data: &Datasets, wand: &mut Wand, popup: &Popup, height: i32) {
-        let print = |path: &[u8]| String::from_utf8_lossy(&[&data.main.fs_path, path].concat()).into_owned();
+        let print = |path: &[u8]| String::from_utf8_lossy(&data.main.absolute_path(path)).into_owned();
         match popup {
             Popup::ExportFormat => wand.write_markup(
                 "Select export format:\n\n  \

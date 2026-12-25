@@ -249,12 +249,8 @@ fn file_names<'a, 'b>(names: &'a [&'b [u8]]) -> Option<&'a [&'b [u8]]> {
 ///
 /// `names` are as for [`file_names`].
 fn full_path(data: &Datasets, names: &[&[u8]]) -> Option<Vec<u8>> {
-    let mut path = data.main.fs_path.clone();
-    for name in file_names(names)? {
-        path.push(b'/');
-        path.extend_from_slice(name);
-    }
-    Some(path)
+    let path: Vec<_> = file_names(names)?.iter().flat_map(|name| [b"/", *name]).collect();
+    Some(data.main.absolute_path(&path.concat()))
 }
 
 /// The name of an item as the interface shows it.

@@ -27,7 +27,7 @@ pub fn du_block_size() -> Result<u64, String> {
 ///
 /// `block_size` is the unit of the sizes, in bytes.
 pub fn write_du<D>(data: &Dataset<D>, block_size: u64, out: &mut impl Write) -> io::Result<()> {
-    /// Writes everything in an item, and then the item. `path` is where it is.
+    /// Writes everything in an item, and then the item. `path` leads to it from the root.
     fn write_node<D>(
         out: &mut impl Write,
         data: &Dataset<D>,
@@ -43,7 +43,7 @@ pub fn write_du<D>(data: &Dataset<D>, block_size: u64, out: &mut impl Write) -> 
             path.truncate(length);
         }
         write!(out, "{}\t", size(data.totals(node).get(SampleType::Represented).samples))?;
-        out.write_all(path)?;
+        out.write_all(&data.absolute_path(path))?;
         out.write_all(b"\n")
     }
 
@@ -55,7 +55,7 @@ pub fn write_du<D>(data: &Dataset<D>, block_size: u64, out: &mut impl Write) -> 
         let blocks = u128::from(samples) * u128::from(data.total_size);
         blocks.div_ceil(u128::from(total_samples) * u128::from(block_size))
     };
-    write_node(out, data, data.tree.root(), &mut data.fs_path.clone(), &size)
+    write_node(out, data, data.tree.root(), &mut Vec::new(), &size)
 }
 
 /// The metric that this format shows.
@@ -226,5 +226,10 @@ mod tests {
         write_du(&main, 1000, &mut out).unwrap();
         let expected = "2\t/mnt/d/x\n2\t/mnt/d/y\n3\t/mnt/d\n2\t/mnt/a\nb\n4\t/mnt\n";
         assert_eq!(String::from_utf8(out).unwrap(), expected);
+
+        main.fs_path = b"/".to_vec();
+        let mut out = Vec::new();
+        write_du(&main, 1000, &mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), expected.replace("/mnt/", "/").replace("/mnt", "/"));
     }
 }

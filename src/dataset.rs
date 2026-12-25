@@ -203,6 +203,16 @@ impl<D> Dataset<D> {
         }
     }
 
+    /// Where other programs find a file. `path` leads to it from the root of the filesystem: a slash
+    /// before each name.
+    pub fn absolute_path(&self, path: &[u8]) -> Vec<u8> {
+        if path.is_empty() {
+            return self.fs_path.clone();
+        }
+        // The filesystem can be mounted at `/`
+        [self.fs_path.strip_suffix(b"/").unwrap_or(&self.fs_path), path].concat()
+    }
+
     // Totals
 
     /// The groups whose data `node` uses, each with how often it uses it.
