@@ -85,18 +85,40 @@ fn numbers_use_as_few_bytes_as_they_need() {
     assert_eq!(&file[..4], [0, 1, 1, 2]);
 }
 
+/// Replaces a name in a file.
+fn renamed(file: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let position = file.windows(old.len()).position(|bytes| bytes == old).unwrap();
+    let mut changed = file[..position - 1].to_vec();
+    write_string(&mut changed, new).unwrap();
+    changed.extend(&file[position + old.len()..]);
+    changed
+}
+
 /// Names lead to files that the user can delete.
 #[test]
 fn names_that_lead_elsewhere_are_refused() {
     let file = written(&example());
-    let position = file.windows(8).position(|bytes| bytes == b"snapshot").unwrap();
     for name in [&b".."[..], b".", b"", b"a/b", b"a\0b", b"\0a/b"] {
-        let mut changed = file[..position - 1].to_vec();
-        write_string(&mut changed, name).unwrap();
-        changed.extend(&file[position + 8..]);
-        let error = read::<Main>(&changed[..], false).err().unwrap();
+        let error = read::<Main>(&renamed(&file, b"snapshot", name)[..], false).err().unwrap();
         assert_eq!(error, format!("it has the impossible name '{}'", name.escape_ascii()));
     }
+}
+
+/// The D program writes `//home` like this.
+#[test]
+fn empty_names_are_left_out_of_errors() {
+    let mut data = Dataset::<Main>::new();
+    let error = [&b"\0ERROR"[..], b"open", b"ENOENT", b"(empty)", b"home"];
+    let sub_path = data.paths.sub_paths.find_or_add_path(data.paths.sub_paths.root(), error);
+    let place = Offset { logical: 0, device: 0, physical: 0 };
+    data.add_sample(data.tree.root(), &mut [GlobalPath { parent: None, sub_path }], place, 1, &[]);
+    let node = data.tree.find_or_add_path(data.tree.root(), error);
+    data.set_mark(node, true);
+
+    let read: Dataset<Main> = read(&renamed(&written(&data), b"(empty)", b"")[..], false).unwrap();
+    let path = [&b"\0ERROR"[..], b"open", b"ENOENT", b"home"];
+    assert_eq!(read.paths.names(read.group_paths(read.groups().next().unwrap())[0]), path);
+    assert_eq!(read.tree.path(read.marks()[0].0), path);
 }
 
 #[test]

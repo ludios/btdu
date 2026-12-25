@@ -36,7 +36,7 @@ use std::iter;
 
 use crate::arena::{Id, SideTable};
 use crate::dataset::{Dataset, Subvolume};
-use crate::names::is_special;
+use crate::names::{NameTree, NodeId, is_special};
 use crate::paths::GlobalPath;
 use crate::samples::{HISTORY, Offset, SampleData};
 
@@ -167,7 +167,15 @@ impl Strings {
     }
 }
 
+/// Whether a node is in the path of an error, which says where the error happened.
+fn is_in_error<D, T>(tree: &NameTree<D, T>, node: NodeId<D, T>) -> bool {
+    tree.ancestors(node).any(|node| tree.name(node) == b"\0ERROR")
+}
+
 /// Reads a `.btdu` file.
+///
+/// If the filesystem was mounted at `/`, the paths of errors that the D program wrote start with
+/// two slashes, with an empty name between them, which this leaves out.
 ///
 /// `expert` is whether to show all metrics. The file has them in any case.
 pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
@@ -198,7 +206,11 @@ pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
     let count = input.number()?;
     input.rows(count, |[name, parent]| {
         let parent = if parent == NONE { top } else { get(&sub_paths, parent)? };
-        sub_paths.push(data.paths.sub_paths.add_unlisted(parent, strings.name(name)?, ()));
+        if strings.get(name)?.is_empty() && is_in_error(&data.paths.sub_paths, parent) {
+            sub_paths.push(parent);
+        } else {
+            sub_paths.push(data.paths.sub_paths.add_unlisted(parent, strings.name(name)?, ()));
+        }
         Ok(())
     })?;
     let sub_path = |position| if position == NONE { Ok(top) } else { get(&sub_paths, position) };
@@ -224,8 +236,13 @@ pub fn read<D>(input: impl BufRead, expert: bool) -> Result<Dataset<D>> {
                 return Err("its tree doesn't start with the root".to_string());
             }
             nodes.push(data.tree.root());
+            return Ok(());
+        }
+        let parent = get(&nodes, parent)?;
+        if strings.get(name)?.is_empty() && is_in_error(&data.tree, parent) {
+            nodes.push(parent);
         } else {
-            nodes.push(data.tree.find_or_add(get(&nodes, parent)?, strings.name(name)?));
+            nodes.push(data.tree.find_or_add(parent, strings.name(name)?));
         }
         Ok(())
     })?;
