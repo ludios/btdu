@@ -481,6 +481,7 @@ struct Browser
 									{
 										// Create a placeholder node in the main tree for navigation
 										auto placeholder = currentPath.appendName(name);
+										placeholder.updateStructure();
 										itemsBuf.put(placeholder);
 									}
 								}
