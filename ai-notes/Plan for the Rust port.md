@@ -1,0 +1,165 @@
+# Plan for the Rust port
+
+Written 2026-12-25 for Claude Opus 5.6, which will do the port. Read this first, then:
+
+- [Data model for the Rust port.md](Data%20model%20for%20the%20Rust%20port.md): the types and the rules for the tree, the groups and `--compare`. Settled.
+- [Tricky areas for a Rust port.md](Tricky%20areas%20for%20a%20Rust%20port.md): traps, and bugs in the D code. Read the section for a step before you start the step.
+- [Porting D to Rust.md](Porting%20D%20to%20Rust.md): how to compare the two programs, D behavior that is easy to change by accident, and what other ports teach.
+
+**(ran)** marks what was tried, not only read.
+
+## Waiting for the user
+
+The plan assumes the first answer of each until the user says otherwise.
+
+1. **After the switch, what happens to the D code and to upstream's later changes?** Delete the D, and don't follow upstream. Or: delete the D, but port upstream's later fixes by hand (22 commits since June 2026). Or: keep both programs in the repository.
+2. **Which features can go?** None. Candidates: importing JSON (exporting it would stay), `--physical`, `--auto-mount`. Importing JSON is the best candidate: such a tree has totals but no groups, so it needs exceptions in many places, and 4 of the bugs in the tricky areas note come from them. `.btdu` files don't have this problem.
+3. **Can the port be tested on a real export?** Only on synthetic ones. A real `.btdu` file would show memory use and speed on real sharing, which nobody has measured. It would stay outside the repository.
+
+Besides that, the port needs the user once: step 8 ends with a script that needs root.
+
+## Finished means
+
+- All of `ci/tests/test_script.py` passes with the Rust program.
+- The comparisons below don't find any difference that isn't listed under "Accepted differences".
+- Every line of the D code that a comparison never ran is listed, with the test that covers it instead, or the reason why it doesn't need one.
+- On the largest available export, the Rust program doesn't use more memory or time than the D program. In the VM, it takes at least as many samples per second.
+- The user has run the script of step 8 on a real filesystem.
+
+## Way of working
+
+**One session writes the whole port, in the order of the steps, beside the D code on `prime`.** The package stays the D program until step 9. The D source is 388,000 characters, which fits into Opus's context at once, and writing the code is the fast part. Several translators at once would save little, and each would have to guess what the others do with the shared types. Use other agents only as reviewers.
+
+Rejected:
+
+- **Mixing D and Rust in one program** and replacing it piece by piece. Almost everything works on one tree of pointers owned by the garbage collector, so each border would need code that is thrown away later. It would also force D's data model on the Rust code. The usual reason for mixing is to have a program that can be tested at every stage, but here exports and screens can be compared from step 5 on.
+- **Translating file by file.** `paths.d` and `state.d` get another data model, so their Rust version doesn't have the same functions.
+- **Writing it anew from the documentation.** Much of the behavior is written down only in the code.
+
+What goes wrong when Opus ports code, and what prevents it:
+
+- **It leaves things out without noticing.** So D's own coverage tells which D lines the comparisons reach, and a reviewer looks for D code that has no counterpart.
+- **It trusts tests that it wrote from its own understanding.** So expected values come from running the D program, never from reading it.
+- **It forgets details when its context is summarized.** So read the D code of a step again, in full, right before you write that step. Write down in these notes what later steps need, and keep the table of steps up to date.
+- **It improves things on the way.** So copy the behavior first. If copying a bug would take more code than doing it right, do it right and add it to "Accepted differences". Otherwise fix it in step 10.
+
+For each step:
+
+1. Read the D code and the notes for the step. List its observable behavior: errors, order, ties, empty input, names that aren't UTF-8.
+2. Port the D unit tests, then the code. Follow the prompt at the end of [Porting D to Rust.md](Porting%20D%20to%20Rust.md).
+3. Run the comparisons. Then insert 5 likely mistakes, one at a time, and check that the comparisons find each.
+4. Run `cargo test` on x86-64 and on `i686-unknown-linux-musl`, which runs natively here and has the pointer size of armv6l **(ran)**. Run `cargo clippy`.
+5. Commit in small pieces, and update the table of steps.
+6. Run `review-commits` once for all commits of the step. Go on with the next step while the reviews run.
+
+If a decision is missing, choose what the D program does, and add the question to the end of this file. Don't stop for it.
+
+## Accepted differences
+
+- The differences that the data model note lists: rows for items that only the baseline has, and exports without unused names.
+- The order of `seenAs`, and of the paths in a group.
+- The last digit of a size that is exactly halfway between two printed values, and the extreme sample positions, both caused by 80-bit `real`.
+- The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay.
+- Bugs that can't happen with the new data model.
+- Deletion is stricter: see step 8.
+
+Add to this list before you accept another difference.
+
+## Steps
+
+| # | Step | D code | Status |
+|---|---|---|---|
+| 1 | Tools for comparing | | |
+| 2 | Crate, options, packages | `main.d` (options) | |
+| 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | |
+| 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | |
+| 5 | Files and text output | `binexp.d`, `impexp.d` | |
+| 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | |
+| 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | |
+| 8 | Deletion | `ui/deletion.d` | |
+| 9 | Switch to Rust | | |
+| 10 | Fix the copied bugs | | |
+
+### 1. Tools for comparing
+
+In `port/`, which step 9 deletes:
+
+- **The D program**, built with `nix build` from commit 229325531180. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
+- **Test data**, all synthetic: a Python script that writes random `.btdu` (versions 1 and 2) and JSON files from the format documentation in `binexp.d`; and exports of real sampling, copied out of the test VM. Include reflinks, snapshots, several profiles, `--physical`, `--expert`, `<ERROR>` nodes, names over 23 bytes, names that aren't UTF-8, wide characters, and deep directories.
+- **`compare`**: runs both programs with each headless command on each file, brings the exports into a normal form (the tricky areas note says how), and compares files, stdout, stderr and exit status. It prints how many comparisons it made. The D program's headless output was the same in each of 3 runs **(ran)**.
+- **`screens`**: runs both programs in tmux, sends the same keys, and compares `tmux capture-pane -e -p` after every key, so text, colors and cursor must match. With D against D, 30 keys gave the same screens in 3 runs **(ran)**. It plays written key sequences, and random ones from a seed, at 3 terminal sizes. Run sessions in parallel, and wait until the screen stops changing instead of for a fixed time.
+- **Coverage of the D code**: `dub build --build=cov` writes a `.lst` file per module with a count for each line **(ran)**. Give each run a directory of its own and add up the counts afterwards, because the runtime's `merge` option crashes at exit. Run btdu to its normal end; a killed process doesn't write anything. Use this build in the VM test too, for the sampling code.
+
+Done when D compared with D has no differences, and the coverage report exists.
+
+### 2. Crate, options, packages
+
+`Cargo.toml` in the top directory and the code in `src/`. All options of `main.d`, with the same conflicts between them. In `flake.nix`: `btdu-rs` as another package, `cargo test` and `clippy` as checks, the VM test for either program, and the three static builds.
+
+Make the static builds with prebuilt targets from [fenix](https://github.com/nix-community/fenix) and `rust-lld`: a prototype with all the crates below took 7 s for each of x86-64, aarch64, armv6l and i686, didn't need a C compiler for the target, and ran, under `qemu-arm -cpu arm1176` too **(ran)**. nixpkgs' own `pkgsStatic` would first have to compile `rustc` for the two ARM targets. The normal package uses the `rustc` from nixpkgs (1.89 in `flake.lock`).
+
+### 3. Pure functions
+
+Sizes and durations (parse and print), glob rules, the order and the printed form of paths, shortening of paths, random numbers and sample positions. Compare on at least 100,000 generated inputs for each, using a small D program that imports btdu's modules and prints the results.
+
+### 4. Tree and groups
+
+`Arena`, names, `SubPath`, `GlobalPath`, nodes, groups, marks, and the operations: add samples, rebuild, evict, restart.
+
+Test with random runs against brute force, as the unit test "Random deletions give the same tree as computing it from the remaining paths" in `subproc.d` does, but check represented, shared, exclusive and distributed samples, offsets, durations and marks, with and without `--expert`.
+
+### 5. Files and text output
+
+Read and write `.btdu`, read and write JSON, `--du`, the text output, and `--compare` without the interface. After this step `btdu --headless --import` is complete. Also let each program read what the other one wrote.
+
+### 6. Interface, on imports
+
+`Wand` on a grid of cells first, then the browser. The screens must match those of the D program. Rules (P and I), marks, sorting, comparing, and every popup work on imports; starting to sample and deleting come in the next steps. Done when the written key sequences and 10,000 random keys match, and all of `browser.d` that doesn't need a live filesystem was reached.
+
+### 7. Sampling
+
+The ioctls, the worker processes, `--auto-mount`, the limits, seeds, restarting, and the main loop. Keep worker processes. Compare in the VM: on a filesystem that nothing writes to, `-j1 --seed=S --max-samples=N` must give the same export in both programs, except the durations. Then run the whole VM test with the Rust program.
+
+Measure samples per second and memory of both programs there.
+
+### 8. Deletion
+
+Don't copy D's way of finding the files, because it can delete files that the user didn't mean (the tricky areas note lists how). Instead:
+
+1. Turn the marked items into paths relative to the root of the filesystem, each once, with the exclusions from all profiles. An exclusion inside a subvolume prevents deleting that subvolume. The thread gets only this list, and no access to the tree.
+2. Open the root once and check its UUID. Look up every path from that descriptor, with `openat2` and `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS` and `RESOLVE_NO_XDEV`. This enters nested subvolumes, and refuses symlinks, `..` above the root, and mounts **(ran)**.
+3. Stop if an item was a file in the scan and is a directory now.
+4. Return what was deleted, also after an error, and evict exactly that.
+
+Most of this can be tested without root and without the VM: `/tmp` on this machine is btrfs, where any user can create a subvolume, and can remove it with `rmdir` once it is empty **(ran)**.
+
+At the end, write a script for the user to run as root: it samples a real filesystem with both programs and the same seeds, without deleting anything, and reports differences, memory and speed without printing file names.
+
+### 9. Switch to Rust
+
+After the user has run that script: make the Rust program the default package, and use it in the NixOS module and in CI. Record the D program's output and screens for a small part of the test data, and keep them as tests, so that the tests don't need the D program. Delete `source/`, the dub files, `ci/patches/`, `port/`, and about 260 lines of static builds in `flake.nix`. Update README.md, ARCHITECTURE.md and AGENTS.md, and merge what is still true in these notes into ARCHITECTURE.md.
+
+Keep the name `btdu`, the version, and the GPL 2 (only), because the port is a derived work. Don't push, tag or publish.
+
+### 10. Fix the copied bugs
+
+All that the tricky areas note lists and that still exist, one commit each, with a test. Then consider threads instead of worker processes: without a garbage collector, the main reason for processes is gone.
+
+## Crates
+
+| Crate | Use |
+|---|---|
+| `clap`, `clap_mangen` | options, man page |
+| `nix` | ioctls (own definitions), `openat2`, mount, `unshare`, signals, `poll` |
+| `ratatui-core`, `ratatui-crossterm` | grid of cells, drawing only what changed, keys. Without ratatui's widgets |
+| `unicode-width` | columns of a character |
+| `hashbrown` | hash set of group ids (`HashTable`) |
+| `rand_mt` | the same random numbers as D |
+| `memmap2` | reading `.btdu` files |
+| `serde`, `serde_json` with `unbounded_depth` | reading JSON. Writing it takes our own string writer |
+
+These and everything they depend on have licenses that fit the GPL 2, and accept Rust 1.88 **(ran)**. Don't ship a crate that is only under Apache 2.0, such as `insta`.
+
+## Questions that came up during the port
+
+None yet.
