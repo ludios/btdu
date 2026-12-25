@@ -90,6 +90,10 @@ If a decision is missing, choose what the D program does, and add the question t
 	- A snapshot has an empty directory where the original has a nested subvolume. It is removed like any other directory. D asks about it as if it were a subvolume, and then fails.
 	- After an error, the sizes are right, because what is gone is always taken out. So the message doesn't warn that they may be inaccurate.
 	- "This will free ~…" is left out while btdu doesn't have samples to compute it from.
+	- Shift+Y only counts if the whole question is on the screen. In a window that is too small for it, "Window too small" is shown instead. The question lists as many files as fit.
+	- An item that only the baseline has can't be deleted.
+	- A file that something else deletes in the meantime counts as deleted, and doesn't stop the deletion.
+	- `--exit-on-limit` waits until the deletion has ended.
 
 The interface differs in more details. `port/reference.patch` makes the D program do these the Rust way, so that the comparisons in `port/` don't need exceptions:
 
@@ -119,6 +123,22 @@ Not in the patch:
 - The name of a file is complete when the user presses Enter. In D, what was typed before the question, or before Ctrl+D, already counts.
 - Workers stay paused after Ctrl+Z and `fg`. `--wait-for-subprocesses` waits after an error too. A failed `--auto-mount` leaves the empty directory in `/tmp`, as a successful one does.
 - D ends with "ncurses call failed" if a popup is larger than the terminal.
+
+Two reviewers read all of the D code and looked for what the Rust program does differently. Besides mistakes, which are fixed, they found these:
+
+- Resizing the window doesn't count as a key, so it doesn't cancel a question.
+- All keys that arrive together count. In D, those after a key that opens a directory do nothing.
+- Arrow keys do the same with Ctrl, Shift or Alt. D ignores those.
+- Messages also disappear on their own while nothing else changes.
+- P and I don't lock the interface if there are no samples.
+- Escape works after 50 ms instead of 1 s. `ESCDELAY`, `TERM`, `LINES` and `COLUMNS` are ignored, Ctrl+S and Ctrl+\ don't do anything, and Enter on the numeric keypad works.
+- What `--du` and `--export` print after the interface stays visible.
+- btdu says "Fatal error: interrupted" if a signal or Ctrl+C ends the interface.
+- `--help` is written to standard output. If nobody reads the output to the end, as with `| head`, that isn't an error.
+- Long options need their hyphens (D takes `--maxsamples` too), and an empty path is an error.
+- `--auto-mount` makes its directory in `$TMPDIR` or `/tmp`. D also looks at `TEMP` and other places.
+- If btdu runs out of memory, it doesn't restore the terminal. Only a limit for the process or strict overcommit can cause that.
+- Workers are started from `/proc/self/exe`, so replacing or deleting the program while it runs doesn't matter.
 
 Add to this list before you accept another difference.
 
@@ -260,14 +280,17 @@ From the review of the sampling code:
 - With `--physical`, a position in a RAID0, RAID10, RAID5 or RAID6 chunk is assigned to the wrong stripe: the devices of a RAID0 chunk both get its even stripes, and never its odd ones.
 - The kernel returns at most 4 KiB of paths of one file, and the rest of its hard links is ignored. The header of the result says how many were left out.
 - An item of a tree that is larger than 3,992 bytes, such as a chunk with 123 stripes, ends btdu. `TREE_SEARCH_V2` takes a larger buffer.
-- Each worker reads the chunks itself. If btrfs adds one in between, the workers divide different spaces, and only the size that the first one reports counts.
-- `p`, Ctrl+L and Ctrl+Z don't close the question whether to restart, which says that any other key cancels. In a small window, the text of a question can be cut off, but Y still works.
+- Each worker reads the chunks itself. If btrfs adds one in between, the workers divide different spaces, and only the size that the last one reports counts.
+- `p`, Ctrl+L and Ctrl+Z don't close the question whether to restart, which says that any other key cancels.
 - R throws the samples away before it is known that sampling can start again.
 - `--max-samples=0` exports 0 as the size of the filesystem.
-- Opening a FIFO instead of a directory waits forever. So does copying a path if `wl-copy` hangs.
+- Opening a FIFO instead of a directory waits forever. So does copying a path if `wl-copy` hangs, or exporting to a FIFO or to a network filesystem that hangs. During that, neither Ctrl+C nor SIGTERM ends btdu (D ends).
 - The messages about a wrong path to sample: which mount hides which is guessed from the paths (`statx` has the id of the mount); a path with a space isn't found in `/etc/fstab`; a proposed command replaces bytes that aren't UTF-8; without `/proc`, the message says that the top-level subvolume is mounted at "".
 - `--auto-mount` mounts the filesystem so that it can be written to, at a path in `/tmp` that others can know, and exports have that path.
 - Paused workers stay if btdu is killed with SIGKILL.
+- A question about a subvolume can stay open for hours. If another subvolume has the same path by then, that one is deleted.
+- "This will free ~…" for the selected item leaves out what the same files have under another profile, and "Deleted N items." also counts directories that stay because of an exception.
+- U+17D8 is 3 columns wide in `unicode-width` and 1 in glibc, so remains of older screens can stay on its line.
 - Some explanations are wrong for special cases: `<METADATA>` can have children in mixed block groups, the extent of an `<UNREACHABLE>` sample is partly in use, and the child of `<UNREACHABLE>` can be an error.
 
 Then consider threads instead of worker processes: without a garbage collector, the main reason for processes is gone.
