@@ -14,7 +14,7 @@ NAMES = [
     b"src", b"docs", b"lib", b"a", b"b", b"c", b"a b", b"-dash", b"_", b".git", b"node_modules", b"README.md",
     b"big.iso", b"x" * 23, b"y" * 24, b"z" * 90, b"foo[1]", b"star*", b"{x,y}", b"back\\slash", b"tab\there",
     b"esc\x1b[31m", b"nl\nx", b"<b>&amp;", b'quo"te', "ünïcode".encode(), "日本語".encode(), "e\u0301".encode(),
-    "\U0001f600.txt".encode(), b"bad\xff\xfeutf8", b"\xc3", b"a-b", b"deleted", b"~", b"1", b"2", b"10",
+    "\U0001f600.txt".encode(), b"bad\xffutf8", b"\xc3", b"a-b", b"deleted", b"~", b"1", b"2", b"10",
     b"a-very-long-directory-name-that-does-not-fit", b"another-very-long-directory-name-that-does-not-fit",
 ]
 ERRORS = [[b"\0UNUSED"], [b"\0ERROR", b"ino paths", b"EACCES"], [b"\0ERROR", b"open", b"ENOENT", b"mnt", b"x"],

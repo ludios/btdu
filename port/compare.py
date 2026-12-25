@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from btdufile import normal_form, read
+from btdufile import MAGIC, normal_form, read
 
 HERE = pathlib.Path(__file__).parent
 # The D program prints this whenever the baseline has samples of physical space, even if both files have
@@ -88,16 +88,16 @@ def normal_tree(data):
     return header + children(rows)
 
 
-def normal_file(name, data):
+def normal_file(data):
     """Returns: the file as a list of lines to compare."""
-    if name.endswith(".json"):
+    if data.startswith(b"{"):
         return normal_json(data)
-    if name.endswith(".btdu"):
+    if data.startswith(MAGIC):
         content, unused = normal_form(read(data))
         # The order of groups is the order of the import
         return [f"{key}: {value}" for key, value in content.items() if key != "groups"] + \
             [f"group: {group}" for group in content["groups"]]
-    if name.endswith(".txt"):
+    if "── ".encode() in data:
         return normal_tree(data)
     return data.split(b"\n")
 
@@ -116,7 +116,7 @@ def run(program, command, files, directory):
                   else p.stdout.split(b"\n") if "--du" in command else normal_tree(p.stdout),
     }
     for path in sorted(pathlib.Path(directory).iterdir()):
-        result[path.name] = normal_file(path.name, path.read_bytes())
+        result[path.name] = normal_file(path.read_bytes())
     return result
 
 

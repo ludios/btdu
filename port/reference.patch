@@ -1,0 +1,487 @@
+diff --git a/source/btdu/common.d b/source/btdu/common.d
+index 3819459..9689875 100644
+--- a/source/btdu/common.d
++++ b/source/btdu/common.d
+@@ -209,9 +209,10 @@ ref Errno getErrno(int errno)
+ /*private*/ template humanSizeImpl(bool showSign)
+ {
+ 	alias humanSizeImpl = stringifiable!(
+-		(size, aligned, sink)
++		(realSize, aligned, sink)
+ 		{
+ 			import std.math.algebraic : abs;
++			double size = realSize;
+ 
+ 			if (size == 0 && !aligned && !showSign)
+ 				return sink("0");
+diff --git a/source/btdu/impexp.d b/source/btdu/impexp.d
+index 5462a47..949ac1d 100644
+--- a/source/btdu/impexp.d
++++ b/source/btdu/impexp.d
+@@ -353,7 +353,8 @@ private void exportDu(string path)
+ 	void visit(BrowserPath* p)
+ 	{
+ 		for (auto child = p.firstChild; child; child = child.nextSibling)
+-			visit(child);
++			if (!isPlaceholder(child))
++				visit(child);
+ 
+ 		auto samples = p.getSamples(SampleType.represented);
+ 		auto size = ceil(samples * real(totalSize) / totalSamples / blockSize).to!ulong;
+@@ -464,6 +465,7 @@ private void exportHuman(string path)
+ 					{
+ 						// Create placeholder node for deleted item
+ 						auto placeholder = p.appendName(name);
++						placeholders[placeholder] = true;
+ 						// Check if it passes threshold (based on delta)
+ 						auto cmp = getCompareResult(placeholder, SampleType.represented);
+ 						if (abs(cmp.deltaSize) >= sizeFromSamples(threshold))
+diff --git a/source/btdu/main.d b/source/btdu/main.d
+index 7b4564c..dadc907 100644
+--- a/source/btdu/main.d
++++ b/source/btdu/main.d
+@@ -170,7 +170,7 @@ Please report defects and enhancement requests to the GitHub issue tracker:
+ 		{
+ 			if (compareExpert != expert)
+ 				stderr.writeln("Warning: Expert mode mismatch between files");
+-			if (comparePhysical != physical)
++			if (comparePhysical != .physical)
+ 				stderr.writeln("Warning: Physical mode mismatch between files");
+ 		}
+ 
+diff --git a/source/btdu/paths.d b/source/btdu/paths.d
+index d4c9612..e7634f8 100644
+--- a/source/btdu/paths.d
++++ b/source/btdu/paths.d
+@@ -110,6 +110,27 @@ PathPattern parsePathPattern(string p, string fsPath)
+ 	return parts;
+ }
+ 
++/// A pattern for exactly the path `path`, which is relative to the root of the filesystem.
++PathPattern literalPattern(const(char)[] path)
++{
++	PathPattern parts;
++	foreach (name; path.representation.splitter('/'))
++		if (name.length)
++		{
++			string escaped;
++			foreach (char c; name)
++			{
++				if (r"*?[]{},\".representation.canFind(c))
++					escaped ~= '\\';
++				escaped ~= c;
++			}
++			parts ~= compileGlob(escaped);
++		}
++	parts ~= doubleGlob;
++	parts.reverse();
++	return parts;
++}
++
+ /// Ordered prefer/ignore rules. First match wins.
+ __gshared PathRule[] pathRules;
+ 
+@@ -1310,12 +1331,13 @@ struct BrowserPath
+ 	SerializedForm toJSON()
+ 	{
+ 		import std.conv : to;
+-		import btdu.state : exportSeenAs;
++		import btdu.state : exportSeenAs, isPlaceholder;
+ 
+ 		SerializedForm s;
+ 		s.name = this.name[];
+ 		for (auto p = firstChild; p; p = p.nextSibling)
+-			s.children ~= p;
++			if (!isPlaceholder(p))
++				s.children ~= p;
+ 		static foreach (sampleType; EnumMembers!SampleType)
+ 		{
+ 			s.data.tupleof[sampleType].samples = getSamples(sampleType);
+@@ -1621,10 +1643,13 @@ struct DeletionIndex
+ /// Works with any range of strings representing path components
+ bool pathMatches(R)(R r, PathPattern pattern) @nogc
+ {
+-	if (pattern.empty && r.empty)
+-		return true;
+ 	if (r.empty)
+-		return false;
++	{
++		foreach (glob; pattern)
++			if (glob != doubleGlob)
++				return false;
++		return true;
++	}
+ 	if (r.front.length == 0 || r.front.startsWith("\0"))
+ 		return pathMatches(r.dropOne, pattern); // Skip special nodes
+ 	if (pattern.empty)
+@@ -1638,7 +1663,7 @@ bool pathMatches(R)(R r, PathPattern pattern) @nogc
+ 				return true;
+ 			r.popFront();
+ 		}
+-		return false;
++		return pathMatches(r, pattern);
+ 	}
+ 	if (pattern.front.match(r.front))
+ 		return pathMatches(r.dropOne, pattern.dropOne);
+diff --git a/source/btdu/state.d b/source/btdu/state.d
+index c3dd35e..fef2709 100644
+--- a/source/btdu/state.d
++++ b/source/btdu/state.d
+@@ -390,16 +390,29 @@ struct CompareResult
+ {
+ 	bool hasOldData;     /// True if path existed in comparison baseline
+ 	bool hasNewData;     /// True if path exists in current data
+-	real oldSize = 0;    /// Size from comparison baseline (bytes)
+-	real newSize = 0;    /// Size from current data (bytes)
++	double oldSize = 0;    /// Size from comparison baseline (bytes)
++	double newSize = 0;    /// Size from current data (bytes)
+ 
+-	real deltaSize() const { return newSize - oldSize; }
++	real deltaSize() const { import std.math : round; return round(newSize - oldSize) + 0.0; }
+ }
+ 
+ /// Find the corresponding node in the comparison tree.
+ /// Returns null if the path doesn't exist in comparison or if not in compare mode.
+ /// Memoized to avoid repeated expensive lookups during sorting.
+-alias findInCompareTree = memoize!findInCompareTreeImpl;
++alias findInCompareTree = findInCompareTreeImpl;
++
++/// Items that only the baseline had when they were added to the main tree
++bool[BrowserPath*] placeholders;
++
++bool isPlaceholder(BrowserPath* p)
++{
++	if (p !in placeholders || p.firstSharingGroup)
++		return false;
++	for (auto child = p.firstChild; child; child = child.nextSibling)
++		if (!isPlaceholder(child))
++			return false;
++	return true;
++}
+ 
+ private BrowserPath* findInCompareTreeImpl(BrowserPath* path)
+ {
+@@ -537,8 +550,7 @@ bool toFilesystemPath(BrowserPath* path, void delegate(const(char)[]) sink)
+ 		}
+ 		else
+ 		{
+-			if (path is &marked)
+-				return false;
++			return path !is &marked;
+ 		}
+ 		sink("/");
+ 		sink(name);
+@@ -928,6 +940,7 @@ void startRebuild()
+ 	browserRoot.reset();
+ 	if (compareMode)
+ 		compareRoot.reset();
++	marked.resetNodeSamples(SampleType.exclusive);
+ 	markTotalSamples = 0;
+ 
+ 	// Initialize rebuild for main dataset
+diff --git a/source/btdu/ui/browser.d b/source/btdu/ui/browser.d
+index 8a63b0c..8b86d33 100644
+--- a/source/btdu/ui/browser.d
++++ b/source/btdu/ui/browser.d
+@@ -254,6 +254,8 @@ struct Browser
+ 	/// Uppercase = exact literal match, lowercase = glob or prefix match
+ 	private static char getRuleChar(BrowserPath* path)
+ 	{
++		if (!getFullPath(path))
++			return ' ';
+ 		foreach (rule; pathRules)
+ 		{
+ 			if (path.matches(rule.pattern))
+@@ -311,7 +313,7 @@ struct Browser
+ 		}
+ 
+ 		// Prepend new rule so it takes precedence
+-		pathRules = PathRule(ruleType, parsePathPattern(fullPath.idup, fsPath)) ~ pathRules;
++		pathRules = PathRule(ruleType, literalPattern(fullPath[fsPath.length .. $])) ~ pathRules;
+ 		doRebuild();
+ 	}
+ 
+@@ -361,6 +363,27 @@ struct Browser
+ 		return samples ? duration / samples : -real.infinity;
+ 	}
+ 
++	private static bool hasItems(BrowserPath* p)
++	{
++		if (p.firstChild)
++			return true;
++		auto old = findInCompareTree(p);
++		return old && old.firstChild;
++	}
++
++	private CompareResult getCompareResult(BrowserPath* p)
++	{
++		if (!expert || sizeDisplayMode != SizeMetric.distributed)
++			return .getCompareResult(p, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
++		auto result = .getCompareResult(p, SampleType.represented);
++		if (auto total = browserRoot.getSamples(SampleType.represented))
++			result.newSize = p.getDistributedSamples() * real(totalSize) / total;
++		if (auto total = compareRoot.getSamples(SampleType.represented))
++			if (auto old = findInCompareTree(p))
++				result.oldSize = old.getDistributedSamples() * real(compareTotalSize) / total;
++		return result;
++	}
++
+ 	private int compareItems(BrowserPath* a, BrowserPath* b)
+ 	{
+ 		static int cmp(T)(T a, T b) { return a < b ? -1 : a > b ? +1 : 0; }
+@@ -368,7 +391,7 @@ struct Browser
+ 		int result;
+ 		if (dirsFirst)
+ 		{
+-			result = -cmp(!!a.firstChild, !!b.firstChild);
++			result = -cmp(hasItems(a), hasItems(b));
+ 			if (result)
+ 				return result;
+ 		}
+@@ -383,8 +406,8 @@ struct Browser
+ 						cmp(a.name[], b.name[]),
+ 					);
+ 				case SortMode.delta:
+-					auto cmpA = getCompareResult(a, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
+-					auto cmpB = getCompareResult(b, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
++					auto cmpA = getCompareResult(a);
++					auto cmpB = getCompareResult(b);
+ 					return firstNonZero(
+ 						-cmp(cmpA.deltaSize, cmpB.deltaSize),
+ 						cmp(a.name[], b.name[]),
+@@ -451,7 +474,7 @@ struct Browser
+ 						{
+ 							if (n.path)
+ 								itemsBuf.put(n.path);
+-							n.children.sort!((a, b) => compareItems(a.path, b.path) < 0);
++							n.children.sort!((a, b) => compareItems(a.path, b.path) < 0, SwapStrategy.stable);
+ 							foreach (ref child; n.children)
+ 								visit(child);
+ 						}
+@@ -481,6 +504,7 @@ struct Browser
+ 									{
+ 										// Create a placeholder node in the main tree for navigation
+ 										auto placeholder = currentPath.appendName(name);
++										placeholders[placeholder] = true;
+ 										placeholder.updateStructure();
+ 										itemsBuf.put(placeholder);
+ 									}
+@@ -488,7 +512,7 @@ struct Browser
+ 							}
+ 						}
+ 
+-						itemsBuf.peek().sort!((a, b) => compareItems(a, b) < 0);
++						itemsBuf.peek().sort!((a, b) => compareItems(a, b) < 0, SwapStrategy.stable);
+ 					}
+ 					break;
+ 				case Mode.help:
+@@ -498,7 +522,7 @@ struct Browser
+ 			items = itemsBuf.peek();
+ 
+ 			// Clear selection if it's no longer in the items list (e.g., after deletion)
+-			if (selection && !items.canFind(selection))
++			if (mode == Mode.browser && selection && !items.canFind(selection))
+ 				selection = null;
+ 			if (!selection && items.length)
+ 				selection = items[0];
+@@ -999,6 +1023,8 @@ struct Browser
+ 
+ 					if (p.parent && p.parent.parent && p.parent.parent.name[] == "\0ERROR")
+ 					{
++						foreach (i; 1 .. 134)
++							getErrno(i);
+ 						auto errno = p.name[] in errnoLookup;
+ 						if (errno)
+ 						{
+@@ -1113,7 +1139,7 @@ struct Browser
+ 					// Compare mode: show old size, new size, and delta
+ 					if (compareMode)
+ 					{
+-						auto cmp = getCompareResult(p, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
++						auto cmp = getCompareResult(p);
+ 						write(endl);
+ 
+ 						write("Old size:     ");
+@@ -1124,6 +1150,9 @@ struct Browser
+ 						write(endl);
+ 
+ 						write("New size:     ");
++						if (isPlaceholder(p))
++							write("(no samples)");
++						else
+ 						if (cmp.hasNewData)
+ 							write("~", bold(humanSize(cmp.newSize)));
+ 						else
+@@ -1178,7 +1207,7 @@ struct Browser
+ 							write(endl, "Shares data with: ", endl, endl);
+ 							auto seenAs = seenAsData.paths
+ 								.byKeyValue
+-								.map!(kv => tuple!(q{key}, q{value})(kv.key.to!string, kv.value))
++								.map!(kv => tuple!(q{key}, q{value})(kv.key.to!string.sanitize, kv.value))
+ 								.array
+ 								.sort!((ref a, ref b) => a.key < b.key)
+ 								.release;
+@@ -1259,7 +1288,7 @@ struct Browser
+ 											auto index = 3 - row;
+ 											alias writeOffset = (s)
+ 											{
+-												static size_t maxWidth = 0;
++												size_t maxWidth = 0;
+ 												auto width = getTextWidth(s);
+ 												maxWidth = max(maxWidth, width);
+ 												return write(formatted!"%*s"(maxWidth - width, ""), s);
+@@ -1406,7 +1435,7 @@ struct Browser
+ 								estimate.upper,
+ 							);
+ 						case SortMode.delta:
+-							auto cmp = getCompareResult(path, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
++							auto cmp = getCompareResult(path);
+ 							auto delta = cmp.deltaSize;
+ 							return UnitValue(delta, delta, delta);
+ 						case SortMode.time:
+@@ -1449,7 +1478,7 @@ struct Browser
+ 				{
+ 					foreach (child; items)
+ 					{
+-						auto cmp = getCompareResult(child, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
++						auto cmp = getCompareResult(child);
+ 						maxAbsDelta = max(maxAbsDelta, abs(cmp.deltaSize));
+ 					}
+ 				}
+@@ -1494,7 +1523,7 @@ struct Browser
+ 							// In compare mode, show delta; otherwise show absolute size
+ 							if (showDeltaDisplay)
+ 							{
+-								auto cmp = getCompareResult(child, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
++								auto cmp = getCompareResult(child);
+ 								auto delta = cmp.deltaSize;
+ 
+ 								void writeDelta()
+@@ -1525,7 +1554,7 @@ struct Browser
+ 								write('[');
+ 								if (effectiveRatioDisplayMode & RatioDisplayMode.percentage)
+ 								{
+-									if (currentPathUnits.units)
++									if (currentPathUnits.units && childUnits.units != -real.infinity)
+ 										write(formatted!"%5.1f%%"(100.0 * childUnits.units / currentPathUnits.units));
+ 									else
+ 										write("    -%");
+@@ -1537,7 +1566,7 @@ struct Browser
+ 									// Show centered delta bar in compare mode
+ 									if (showDeltaDisplay)
+ 									{
+-										auto cmp = getCompareResult(child, expert ? sizeMetricSampleType(sizeDisplayMode) : SampleType.represented);
++										auto cmp = getCompareResult(child);
+ 										auto delta = cmp.deltaSize;
+ 										auto center = barWidth / 2;
+ 
+@@ -1551,7 +1580,7 @@ struct Browser
+ 										{
+ 											// Normalize delta to bar position
+ 											auto normalizedDelta = delta / maxAbsDelta;
+-											auto barPos = cast(int)round(normalizedDelta * center);
++											auto barPos = cast(int)round(cast(double)(normalizedDelta * center));
+ 
+ 											foreach (i; 0 .. barWidth)
+ 											{
+@@ -1568,8 +1597,8 @@ struct Browser
+ 									}
+ 									else if (mostUnits && childUnits.units != -real.infinity)
+ 									{
+-										auto barPosLow  = cast(size_t)round(barWidth * childUnits.unitsLow  / mostUnits);
+-										auto barPosHigh = cast(size_t)round(barWidth * childUnits.unitsHigh / mostUnits);
++										auto barPosLow  = cast(size_t)round(cast(double)(barWidth * childUnits.unitsLow  / mostUnits));
++										auto barPosHigh = cast(size_t)round(cast(double)(barWidth * childUnits.unitsHigh / mostUnits));
+ 										foreach (_; 0 .. barPosLow)
+ 											write('#');
+ 										foreach (_; barPosLow .. barPosHigh)
+@@ -1601,7 +1630,7 @@ struct Browser
+ 							else
+ 							{
+ 								fileNameX = x;
+-								write(child.firstChild is null ? ' ' : '/');
++								write(hasItems(child) ? '/' : ' ');
+ 
+ 								withWindow(x, y, maxItemWidth.to!xy_t, 1, {
+ 									middleTruncate({
+@@ -1700,7 +1729,7 @@ struct Browser
+ 							if (selection)
+ 								withWindow(0, currentInfoHeight, infoWidth, height - currentInfoHeight, {
+ 									auto moreButton = fmtIf(
+-										selection.firstChild !is null,
++										hasItems(selection),
+ 										fmtSeq(button("→"), " ", button("i")).valueFunctor,
+ 										       button("→")                   .valueFunctor,
+ 									);
+@@ -1722,6 +1751,8 @@ struct Browser
+ 
+ 
+ 					case Mode.info:
++						if (currentPath is &marked)
++							updateMark();
+ 						drawInfoPanel("Details: ", null, true, textScrollContext, currentPath);
+ 						break;
+ 
+@@ -2152,6 +2183,7 @@ struct Browser
+ 			auto status = wait(pid);
+ 			if (status != 0)
+ 			{
++				outputFile.writeln();
+ 				logMessage("Export cancelled.");
+ 				return;
+ 			}
+@@ -2200,6 +2232,7 @@ struct Browser
+ 				outputFile.writeln("Export failed: ", e.msg);
+ 				outputFile.writeln();
+ 				readKey("Press any key to continue...");
++				logMessage("Export failed.");
+ 			}
+ 		});
+ 	}
+@@ -2450,6 +2483,9 @@ struct Browser
+ 						previousPath = null;
+ 						break;
+ 					case ' ':
++						if (selection && isPlaceholder(selection))
++							showMessage("Cannot mark an item without samples");
++						else
+ 						if (selection)
+ 						{
+ 							if (currentPath is &marked)
+@@ -2473,8 +2509,11 @@ struct Browser
+ 						break;
+ 					case '*':
+ 						foreach (item; items)
+-							item.setMark(!item.getEffectiveMark());
+-						invalidateMark();
++							if (!isPlaceholder(item))
++							{
++								item.setMark(!item.getEffectiveMark());
++								invalidateMark();
++							}
+ 						break;
+ 					case 'M':
+ 						if (currentPath is &marked)
+@@ -2527,7 +2566,7 @@ struct Browser
+ 							goto case '<';
+ 					case 'q':
+ 					case 27: // ESC
+-						if (currentPath.firstChild)
++						if (hasItems(currentPath))
+ 							goto case 'i';
+ 						else
+ 							goto case '<';
+diff --git a/source/btdu/ui/curses.d b/source/btdu/ui/curses.d
+index bce87d8..e607a55 100644
+--- a/source/btdu/ui/curses.d
++++ b/source/btdu/ui/curses.d
+@@ -939,7 +939,8 @@ cchar_t toCChar(dchar c, uint attr, NCURSES_PAIRS_T color = 0)
+ void toCChars(const(char)[] str, scope void delegate(cchar_t, int) sink, uint attr, NCURSES_PAIRS_T color = 0)
+ {
+ 	import std.utf : byDchar;
+-	auto dchars = str.byDchar(); // This will also replace bad UTF-8 with replacementDchar.
++	import std.encoding : sanitize;
++	auto dchars = str.idup.sanitize.byDchar(); // This will also replace bad UTF-8 with replacementDchar.
+ 	while (!dchars.empty)
+ 	{
+ 		// Discard leading nonspacing characters. ncurses cannot accept them anyway.

@@ -6,6 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1" && cd "$1" && dir=$PWD
 [ -x repo/btdu ] || {
 	git clone -q --shared "$here/.." repo
+	git -C repo apply "$here/reference.patch"
 	(cd repo && nix develop "$here/.." -c dub build --build=cov > ../build.log 2>&1)
 }
 rm -rf counts && mkdir counts
@@ -27,6 +28,8 @@ import collections, os, pathlib, re
 sums = collections.defaultdict(lambda: None)
 for f in pathlib.Path("counts").glob("*/source-btdu-*.lst"):
     lines = f.read_text(errors="replace").splitlines()
+    if not lines:  # the process was killed
+        continue
     counts = [int(m[1]) if (m := re.match(r"\s*(\d+)\|", line)) else None for line in lines]
     name = re.sub(r".*source-btdu-", "", f.stem)
     if sums[name] is None or len(sums[name][0]) != len(counts):
