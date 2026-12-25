@@ -109,6 +109,9 @@ fn check_baseline(main: &Dataset<Main>, baseline: &Dataset<Baseline>) {
 ///
 /// Returns an empty dataset for it, the rules, and whether btdu mounted the filesystem itself.
 fn prepare(options: &Options) -> Result<(Dataset<Main>, Vec<PathRule>, bool), String> {
+    if options.path.is_empty() {
+        return Err("The path to the filesystem is empty".to_string());
+    }
     let path = rules::normalize(Path::new(&options.path));
     let mut rules = Vec::new();
     for (kind, patterns) in [(RuleKind::Prefer, &options.prefer), (RuleKind::Ignore, &options.ignore)] {
