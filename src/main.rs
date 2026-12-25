@@ -1,8 +1,5 @@
 //! btdu: a sampling disk usage profiler for btrfs.
 
-// Until the port from D is complete, some functions don't have callers yet
-#![allow(dead_code)]
-
 mod abbreviate;
 mod arena;
 mod binary;

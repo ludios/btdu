@@ -48,9 +48,9 @@ fn samples_are_counted_and_forgotten() {
     data.expert = true;
     data.set_mark(data.tree.root(), true);
     assert!(sample(&mut data, "", &["a", "b"], 1, &[]));
-    assert_eq!(data.single_sample_group_count(), 1);
+    assert_eq!(data.single_sample_groups, 1);
     assert!(!sample(&mut data, "", &["b", "a"], 2, &[]));
-    assert_eq!((data.group_count(), data.single_sample_group_count()), (1, 0));
+    assert_eq!((data.group_count(), data.single_sample_groups), (1, 0));
     assert_eq!(counts(&data, ""), (2, 2, 4, 2.0));
     assert_eq!(counts(&data, "a"), (2, 0, 2, 1.0));
     assert_eq!(data.marked_totals().get(SampleType::Exclusive).samples, 2);
@@ -64,7 +64,7 @@ fn samples_are_counted_and_forgotten() {
     assert!(a == find(&data, "a") && data.is_marked(data.tree.root()));
     assert_eq!(counts(&data, ""), (0, 0, 0, 0.0));
     assert_eq!(counts(&data, "a"), (0, 0, 0, 0.0));
-    assert_eq!((data.group_count(), data.single_sample_group_count(), data.mark_samples()), (0, 0, 0));
+    assert_eq!((data.group_count(), data.single_sample_groups, data.mark_samples()), (0, 0, 0));
     assert_eq!(data.marked_totals(), Totals::default());
 
     assert!(sample(&mut data, "", &["a", "b"], 3, &[]));
@@ -406,7 +406,7 @@ fn run(seed: u32) -> [usize; 5] {
         model.check(&data, data.tree.root(), "", &context);
         model.check_marks(&data, &context);
         let single = model.groups.iter().filter(|group| group.samples.len() == 1).count();
-        assert_eq!(data.single_sample_group_count(), single, "{context}");
+        assert_eq!(data.single_sample_groups, single, "{context}");
     }
     operations
 }

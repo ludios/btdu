@@ -550,10 +550,6 @@ impl<D> Dataset<D> {
         self.groups.len()
     }
 
-    pub fn single_sample_group_count(&self) -> usize {
-        self.single_sample_groups
-    }
-
     /// Where else the data of a file is: paths, each with the number of samples in which it was
     /// seen, in an unspecified order.
     pub fn seen_as(&self, node: TreeNodeId<D>) -> Vec<(GlobalPath<D>, u64)> {

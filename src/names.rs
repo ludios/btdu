@@ -230,15 +230,7 @@ impl<D, T> NameTree<D, T> {
         self.path(a).cmp(&self.path(b))
     }
 
-    /// Appends the path to `out` as the interface shows it: with a slash before each name.
-    pub fn print(&self, node: NodeId<D, T>, out: &mut Vec<u8>) {
-        for name in self.path(node) {
-            out.push(b'/');
-            print_name(name, out);
-        }
-    }
-
-    /// The number of bytes that [`NameTree::print`] appends.
+    /// The number of bytes in the path as the interface shows it: with a slash before each name.
     pub fn printed_length(&self, node: NodeId<D, T>) -> usize {
         // The brackets around a special name take one byte more than its NUL
         self.ancestors(node)
@@ -261,7 +253,10 @@ mod tests {
 
     fn printed(tree: &Tree, node: NodeId<(), u8>) -> String {
         let mut out = Vec::new();
-        tree.print(node, &mut out);
+        for name in tree.path(node) {
+            out.push(b'/');
+            print_name(name, &mut out);
+        }
         assert_eq!(out.len(), tree.printed_length(node));
         String::from_utf8(out).unwrap()
     }
