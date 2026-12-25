@@ -130,7 +130,7 @@
       #
       # Usage (in your system flake):
       #
-      #   inputs.btdu.url = "github:CyberShadow/btdu";
+      #   inputs.btdu.url = "git+file:///path/to/this/repository";
       #   ...
       #   nixosSystem {
       #     modules = [
@@ -173,7 +173,7 @@
                 date_str=$(${pkgs.coreutils}/bin/date -u +%Y-%m-%d_%H-%M-%S)
                 output_file="${cfg.outputDir}/${name}-$date_str.btdu"
 
-                ${pkgs.coreutils}/bin/mkdir -p ${cfg.outputDir}
+                ${pkgs.coreutils}/bin/mkdir -p "${cfg.outputDir}"
 
                 exec ${cfg.package}/bin/btdu \
                   --headless \
