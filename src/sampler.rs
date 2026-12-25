@@ -343,16 +343,16 @@ impl Sampler {
         self.has_limits = false;
     }
 
-    /// Waits until workers sent something, one of `others` is readable, or a limit is reached, but
-    /// at most until `end` if there is one.
-    pub fn wait(&self, data: &Datasets, others: &[BorrowedFd], end: Option<Instant>) -> io::Result<()> {
+    /// Waits until one of `others` is readable, or if samples can be added, until workers sent
+    /// something or a limit is reached. This takes at most until `end` if there is one.
+    pub fn wait(&self, data: &Datasets, others: &[BorrowedFd], mut end: Option<Instant>) -> io::Result<()> {
         let mut fds: Vec<_> = others.iter().map(|&fd| PollFd::new(fd, PollFlags::POLLIN)).collect();
         if data.takes_samples() {
             fds.extend(self.workers.iter().map(|worker| PollFd::new(worker.output.as_fd(), PollFlags::POLLIN)));
+            // The time can be too long to have an end
+            let limit = self.settings.max_time.filter(|_| self.has_limits).and_then(|time| self.start.checked_add(time));
+            end = end.into_iter().chain(limit).min();
         }
-        // The time can be too long to have an end
-        let limit = self.settings.max_time.filter(|_| self.has_limits).and_then(|time| self.start.checked_add(time));
-        let end = end.into_iter().chain(limit).min();
         let timeout = end.map(|end| end.saturating_duration_since(Instant::now()).into());
         match ppoll(&mut fds, timeout, None) {
             Ok(_) | Err(Errno::EINTR) => Ok(()),
@@ -605,5 +605,10 @@ mod tests {
         let sampler = Sampler::new(Settings { max_time: Some(Duration::from_millis(20)), ..no_limits() });
         sampler.wait(&data, &[], None).unwrap();
         assert!(sampler.is_at_limit(&data.main));
+        // But not if the user has paused the sampling, however long ago the limit was reached
+        data.live.as_mut().unwrap().is_paused = true;
+        let start = Instant::now();
+        sampler.wait(&data, &[], Some(start + Duration::from_millis(20))).unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(20));
     }
 }
