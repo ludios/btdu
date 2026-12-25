@@ -811,9 +811,12 @@ impl Browser {
                 wand.write_markup(keys);
                 wand.end_line();
             }
+            wand.x_overflow = Overflow::WrapWords;
+            wand.write_markup("\nPress [q] to exit this help screen and return to btdu.\n\n");
+            // The other lines are short, except for a link, which must be there completely
+            wand.x_overflow = Overflow::WrapPath;
             wand.write_markup(
-                "\nPress [q] to exit this help screen and return to btdu.\n\n\
-                 For terminology explanations, see:\n\
+                "For terminology explanations, see:\n\
                  https://github.com/ludios/btdu/blob/prime/CONCEPTS.md\n\n\
                  To report bugs in this port to Rust:\n\
                  https://github.com/ludios/btdu/issues\n\n\

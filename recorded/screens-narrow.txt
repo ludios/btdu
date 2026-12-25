@@ -195,10 +195,12 @@
 15 • • • • more - press {r}[{br}↓{r}]{} to view • • • •
 --- End
  2 • • • • more - press {r}[{br}↑{r}]{} to view • • • •
- 3  Close information panel or quit btdu …
- 5  Press {r}[{br}q{r}]{} to exit this help screen an…
- 7  For terminology explanations, see:
- 8  https://github.com/ludios/btdu/blob/p…
+ 3  Press {r}[{br}q{r}]{} to exit this help screen and
+ 4  return to btdu.
+ 5 
+ 6  For terminology explanations, see:
+ 7  https://github.com/ludios/btdu/blob/
+ 8  prime/CONCEPTS.md
  9 
 10  To report bugs in this port to Rust:
 11  https://github.com/ludios/btdu/issues
