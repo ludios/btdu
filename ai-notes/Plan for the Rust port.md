@@ -102,6 +102,12 @@ The interface differs in more details. `port/reference.patch` makes the D progra
 
 Not in the patch:
 
+- The time that sampling took is printed with less precision, and an error of a sampling process has other words.
+- On the disk map, a cell with data where btdu only found groups that it already knew has the lightest shade. D draws the darkest one, because its subtraction wraps around. And data that only deleted subvolumes use is `O` there, which D shows as `E`.
+- If several filesystems are mounted at the same place, the messages are about the last one, which hides the others.
+- With `--compare`, the baseline is loaded before sampling starts, and the warnings (another filesystem, another kind of space) come for live sampling too.
+- By default, there are as many workers as CPUs that btdu may use, and not as the computer has.
+- D's workers get a signal after a deletion, and number their samples so that btdu can drop those from before it. In Rust, a deletion will end the workers and start new ones.
 - A control character at the start or the end of a typed file name is left out.
 - Ctrl+C while btdu asks for the name of a file cancels the export, and doesn't end btdu.
 - D ends with "ncurses call failed" if a popup is larger than the terminal.
@@ -113,12 +119,12 @@ Add to this list before you accept another difference.
 | # | Step | D code | Status |
 |---|---|---|---|
 | 1 | Tools for comparing | | done |
-| 2 | Crate, options, packages | `main.d` (options) | done, except the VM test, which needs step 7 |
+| 2 | Crate, options, packages | `main.d` (options) | done |
 | 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | done |
 | 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | done |
 | 5 | Files and text output | `binexp.d`, `impexp.d` | done |
 | 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | done |
-| 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | |
+| 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | done |
 | 8 | Deletion | `ui/deletion.d` | |
 | 9 | Switch to Rust | | |
 | 10 | Fix the copied bugs | | |
@@ -179,7 +185,17 @@ For step 7: restore the terminal on SIGTERM and SIGINT, and end with status 1, a
 
 The ioctls, the worker processes, `--auto-mount`, the limits, seeds, restarting, and the main loop. Keep worker processes. Compare in the VM: on a filesystem that nothing writes to, `-j1 --seed=S --max-samples=N` must give the same export in both programs, except the durations. Then run the VM test with the Rust program, without `test_deletion_from_import`. Before that, change the tests that import JSON to import `.btdu`, which the D program must pass too.
 
-Measure samples per second and memory of both programs there.
+`port/vm.nix` runs `port/vm_compare.py`, which does this on each filesystem that the VM test makes, and also on mixed block groups, RAID5, RAID10 and DUP, and after deleting a file and a subvolume that are still open: 3,000 samples in each of four modes, and the screens after some keys. `port/samples.py` compares two exports without the durations. Seven likely mistakes in the worker were found by a unit test or by comparing samples of `/` on aclank.
+
+Samples per second, D and Rust:
+
+| Where | D | Rust |
+|---|---|---|
+| `/` on aclank, 1 worker | 17,000 | 19,000 |
+| `/` on aclank, 8 workers | 49,000 | 78,000 |
+| VM, 7 groups, 2 workers | 79,000 | 90,000 |
+
+In the VM, the main process of D needed 4.2 MiB, and that of Rust 2.8 MiB.
 
 ### 8. Deletion
 
@@ -215,6 +231,14 @@ All that the tricky areas note lists and that still exist, one commit each, with
 - Enter in the list of marks goes to the directory of the item, but doesn't select the item.
 - The text output leaves out items that only the baseline has.
 - After an import with marks, the exclusive size of the marked files is 0. More generally, it counts only samples taken since a mark changed, because computing it from all groups was too slow in D. In Rust, compute it from all groups instead, if that is fast enough for each key.
+
+- Wide characters that don't fit at the end of a line are lost or drawn outside of the window.
+- "[and about 0 more items]", when there is nothing more.
+- "Latest offsets" shows a place without a logical address as `<UNALLOCATED>`.
+- Space in the list of marks jumps to the top if the item had an exception below it.
+- The explanation of the error ENOTTY lacks a closing parenthesis, and "The contents of METADATA chunks is opaque" should have "are".
+- With `--compare`, percentages are computed from rounded differences.
+- If more files use an extent than fit into the 64 KiB buffer, the rest is ignored. `LOGICAL_INO_V2` takes a larger buffer.
 
 Then consider threads instead of worker processes: without a garbage collector, the main reason for processes is gone.
 
