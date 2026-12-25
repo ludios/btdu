@@ -23,13 +23,12 @@ fn check(name: &str, output: &[u8]) {
         return fs::write(path, output).unwrap();
     }
     let recorded = fs::read(path).unwrap();
-    let recorded = String::from_utf8_lossy(&recorded);
-    let output   = String::from_utf8_lossy(output);
-    let lines = || recorded.lines().zip(output.lines()).enumerate();
-    if let Some((index, (old, new))) = lines().find(|(_, (old, new))| old != new) {
-        panic!("line {} of recorded/{name} was\n{old}\nand now it is\n{new}", index + 1);
+    let is_newline = |&byte: &u8| byte == b'\n';
+    for (index, (old, new)) in recorded.split(is_newline).zip(output.split(is_newline)).enumerate() {
+        let print = String::from_utf8_lossy;
+        assert!(old == new, "line {} of recorded/{name} was\n{}\nand now it is\n{}", index + 1, print(old), print(new));
     }
-    assert_eq!(recorded.len(), output.len(), "the length of {name}");
+    assert_eq!(recorded.len(), output.len(), "the length of recorded/{name}");
 }
 
 /// Reads the example. `compare` is whether to read its baseline too.
@@ -38,8 +37,7 @@ fn example(expert: bool, compare: bool) -> Datasets {
     Datasets { main: import(&file("example.btdu"), expert).unwrap(), baseline, live: None }
 }
 
-#[test]
-fn recorded_exports_stay() {
+fn check_exports() {
     for (name, expert) in [("basic", false), ("expert", true)] {
         let data = example(expert, false);
         let mut out = Vec::new();
@@ -51,7 +49,6 @@ fn recorded_exports_stay() {
         // One item per line, so that differences are easier to find
         let lines = String::from_utf8_lossy(&out).replace("{\"name\":", "\n{\"name\":");
         check(&format!("{name}.json.txt"), lines.as_bytes());
-
     }
     let mut out = Vec::new();
     text::write_tree(&example(false, true), &mut out).unwrap();
@@ -104,8 +101,7 @@ fn play(data: Datasets, width: i32, height: i32, keys: &str) -> String {
     out
 }
 
-#[test]
-fn recorded_screens_stay() {
+fn check_screens() {
     let sessions = [
         ("basic", (80, 24), "Right i Down End Home q Right Down Down Enter Down Down Enter i Left Left n n s T t \
                              g g g g Tab Down Tab ? PageDown Esc Left Left Left Down Enter i O q"),
@@ -119,4 +115,11 @@ fn recorded_screens_stay() {
         let data = example(name != "basic", name == "compare");
         check(&format!("screens-{name}.txt"), play(data, width, height, keys).as_bytes());
     }
+}
+
+// This is one test because it can replace the example that both parts read
+#[test]
+fn recorded_output_stays() {
+    check_exports();
+    check_screens();
 }
