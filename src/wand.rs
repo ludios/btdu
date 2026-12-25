@@ -463,9 +463,35 @@ pub fn text_width(text: &str) -> i32 {
     Cell::split(text, Style::default()).map(|cell| i32::from(cell.width)).sum()
 }
 
+/// Leaves out the start of `text` if it needs more than `width` columns.
+pub fn without_start(text: &str, width: i32) -> String {
+    let mut hidden = text_width(text) - width;
+    let mut out = String::new();
+    if hidden > 0 {
+        out.push('…');
+        hidden += 1;
+    }
+    for cell in Cell::split(text, Style::default()) {
+        if hidden <= 0 {
+            cell.print(&mut out);
+        }
+        hidden -= i32::from(cell.width);
+    }
+    out
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_of_a_text_can_be_left_out() {
+        assert_eq!(without_start("abcde", 5), "abcde");
+        assert_eq!(without_start("abcde", 4), "…cde");
+        assert_eq!(without_start("日本e\u{301}x", 6), "日本e\u{301}x");
+        assert_eq!(without_start("日本e\u{301}x", 5), "…本e\u{301}x");
+        assert_eq!(without_start("日本e\u{301}x", 4), "…e\u{301}x");
+    }
 
     /// Draws on a grid, and returns its lines without spaces at the end.
     pub fn drawn(width: i32, height: i32, draw: impl FnOnce(&mut Wand)) -> Vec<String> {

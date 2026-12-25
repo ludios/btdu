@@ -16,7 +16,7 @@ use crate::samples::{Offset, SampleType};
 use crate::units::{
     human_duration, human_size, human_size_aligned, human_size_difference, human_size_difference_aligned,
 };
-use crate::wand::{Alignment, Overflow, Wand, text_width};
+use crate::wand::{Alignment, Overflow, Wand, text_width, without_start};
 
 /// What a panel has information about.
 #[derive(Clone, Copy)]
@@ -717,12 +717,8 @@ impl Browser {
             let item_samples = self.items.iter().map(|&item| samples(item));
             undiscovered = describe_undiscovered(item_samples, samples(directory), data.main.coverage());
             title = "";
-            let mut printed = printed_path(&data.path(directory));
-            let longest = window.width() as usize - 8;
-            if printed.len() > longest {
-                printed.splice(..printed.len() - (longest - 1), "…".bytes());
-            }
-            path = String::from_utf8_lossy(&printed).into_owned();
+            path = String::from_utf8_lossy(&printed_path(&data.path(directory))).into_owned();
+            path = without_start(&path, window.width() - 8);
         }
         let panel = Panel {
             title,
