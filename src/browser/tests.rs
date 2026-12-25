@@ -1,6 +1,8 @@
 use super::*;
+use crate::comparison::Live;
 use crate::dataset::Dataset;
 use crate::dataset::tests::sample;
+use crate::disk_map::{Category, DiskMap, SECTORS};
 use crate::wand::tests::drawn;
 
 /// The interface with something to show.
@@ -24,7 +26,7 @@ impl Session {
             }
             data
         }
-        let data = Datasets { main: dataset(files), baseline: baseline.map(dataset) };
+        let data = Datasets { main: dataset(files), baseline: baseline.map(dataset), live: None };
         let mut browser = Browser::new(Vec::new());
         browser.refresh(&data);
         Session { browser, data }
@@ -199,7 +201,7 @@ fn rules_can_be_made_changed_and_removed() {
     for (number, root) in ["\0DATA", "\0ERROR"].into_iter().enumerate() {
         sample(&mut data, root, &["a", "a[1]", "long name"], number as u64, &[]);
     }
-    let mut session = Session { browser: Browser::new(Vec::new()), data: Datasets { main: data, baseline: None } };
+    let mut session = Session { browser: Browser::new(Vec::new()), data: Datasets { main: data, baseline: None, live: None } };
     session.browser.refresh(&session.data);
     session.press("Down P");
     assert_eq!(session.message(), "Cannot set rule for special path");
@@ -297,7 +299,7 @@ fn details_have_all_metrics_and_other_paths() {
     for (number, paths) in [(1, &["a", "b", "a very long name/x"][..]), (2, &["a"]), (3, &["c"]), (4, &["a"]), (5, &["a"])] {
         sample(&mut main, "\0DATA", paths, number, &[]);
     }
-    let mut session = Session { browser: Browser::new(Vec::new()), data: Datasets { main, baseline: None } };
+    let mut session = Session { browser: Browser::new(Vec::new()), data: Datasets { main, baseline: None, live: None } };
     session.browser.refresh(&session.data);
     session.press("Right Right m");
     let expected = " btdu v0.7.2 @ /mnt                                          [IMPORT]
@@ -331,4 +333,85 @@ n  │ Physical │ Logical
    │          │  • • •
  Samples: 5  Resolution: ~879.6 GB  Size metric: represented  Sharing…";
     assert_eq!(session.draw(70, 30), expected);
+}
+
+/// Makes the main dataset one that is being sampled.
+fn live(session: &mut Session) -> &mut Live {
+    session.data.live.insert(Live { is_paused: false, is_auto_mounted: false, disk_map: DiskMap::new() })
+}
+
+#[test]
+fn sampling_can_be_paused_and_restarted() {
+    let mut session = Session::new(&FILES, None);
+    session.press("p");
+    assert_eq!(session.message(), "Viewing an imported file, cannot pause / unpause");
+    live(&mut session);
+    assert_eq!(session.press("p"), Some(Request::TogglePause));
+    assert_eq!(session.press("R"), None);
+    assert!(session.draw(100, 24).contains("Restart sampling? Collected samples will be cleared"));
+    assert_eq!(session.press("Y"), Some(Request::Restart));
+    assert_eq!(session.press("Y"), None);
+    for key in ["y", "n", "Esc"] {
+        session.press("R");
+        assert_eq!(session.press(key), None);
+        assert_eq!(session.message(), "Sampling restart cancelled.");
+    }
+    assert_eq!(session.press("Y"), None);
+
+    // The filesystem of an import may not be there any more
+    let mut session = Session::new(&FILES, None);
+    session.data.main.fs_path = b"/nonexistent/btdu-test".to_vec();
+    assert_eq!(session.press("R"), None);
+    assert!(session.message().starts_with("Cannot start live sampling: Can't open '/nonexistent/btdu-test'"));
+    assert_eq!(session.press("Y"), None);
+}
+
+#[test]
+fn a_filesystem_that_btdu_mounted_does_not_have_paths() {
+    let mut session = Session::new(&[("a", 1)], None);
+    live(&mut session).is_auto_mounted = true;
+    session.press("y");
+    assert_eq!(session.message(), "Clipboard copy not available in auto-mount mode");
+    session.press("Right");
+    assert!(!session.draw(80, 24).contains("Full path"));
+    live(&mut session);
+    assert!(session.draw(80, 24).contains("Full path: /mnt/a"));
+}
+
+#[test]
+fn the_root_has_a_map_of_the_disk() {
+    let mut session = Session::new(&FILES, None);
+    let live = live(&mut session);
+    live.is_paused = true;
+    // For each of the first cells of the map: a category and the number of groups
+    use Category::*;
+    let cells = [
+        (Data, 1), (Data, 2), (Data, 3), (Data, 4), (Data, 5), (Metadata, 9), (System, 1), (Unallocated, 1), (Slack, 1),
+        (Unused, 1), (Unreachable, 1), (Error, 1), (Orphan, 1), (Data, 0),
+    ];
+    for (cell, (category, groups)) in cells.into_iter().enumerate() {
+        for number in 0..groups.max(1) {
+            live.disk_map.add(cell * SECTORS / (32 * 16), category, number < groups);
+        }
+    }
+    session.press("i");
+    let screen = session.draw(40, 30);
+    let lines: Vec<_> = screen.lines().collect();
+    assert_eq!(lines[0], " btdu v0.7.2 @ /mnt            [PAUSED]");
+    assert_eq!(lines[4..6], ["Disk map:", "░▒▓██MYUSXREO░??????????????????"]);
+    assert!(lines[6..21].iter().all(|line| *line == "?".repeat(32)));
+    assert_eq!(lines[22], "█▓▒░=density ?=unknown U=unallocated");
+}
+
+#[test]
+fn messages_disappear() {
+    let mut session = Session::new(&FILES, None);
+    assert_eq!(session.browser.message_end(), None);
+    session.press("s");
+    let end = session.browser.message_end().unwrap();
+    assert!(end > Instant::now() && end < Instant::now() + Duration::from_secs(5));
+    assert!(session.draw(80, 24).contains("Sorting by size"));
+    session.browser.message.as_mut().unwrap().1 = Instant::now();
+    assert!(!session.draw(80, 24).contains("Sorting by size"));
+    assert_eq!(session.browser.message_end(), None);
 }

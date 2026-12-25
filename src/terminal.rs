@@ -6,16 +6,19 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Write};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::process::CommandExt;
 use std::panic;
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, Once};
+use std::sync::Mutex;
+use std::thread;
 
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
-use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, kill, sigaction};
+use nix::sys::signal::{SigSet, Signal, kill};
 use nix::sys::termios::{LocalFlags, SetArg, Termios, cfmakeraw, tcgetattr, tcsetattr};
 use nix::unistd::Pid;
 
+use crate::signals::{Signals, interrupted};
 use crate::wand::{Grid, Style, Wand};
 
 /// Switches to a second screen without history, and hides the cursor.
@@ -153,9 +156,10 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// The terminal, while btdu's interface is on it. Dropping this gives the terminal back.
-pub struct Terminal {
+pub struct Terminal<'a> {
     input:  File,
     output: File,
+    signals: &'a Signals,
     /// The settings that the terminal had before.
     settings: Termios,
     /// What the terminal shows. None if that isn't known.
@@ -164,11 +168,11 @@ pub struct Terminal {
     unread: Vec<u8>,
 }
 
-impl Terminal {
+impl Terminal<'_> {
     /// Finds a terminal, and shows an empty screen on it.
     ///
     /// Standard input and output can be redirected, for example with `--export=-`.
-    pub fn start() -> io::Result<Terminal> {
+    pub fn start(signals: &Signals) -> io::Result<Terminal<'_>> {
         let copy = |fd: BorrowedFd| Ok(File::from(fd.try_clone_to_owned()?));
         let controlling = || OpenOptions::new().read(true).write(true).open("/dev/tty");
         let input = if io::stdin().is_terminal() { copy(io::stdin().as_fd()) } else { controlling() }
@@ -182,35 +186,27 @@ impl Terminal {
         }
         .map_err(|error| io::Error::new(error.kind(), format!("Can't find a terminal to draw on: {error}")))?;
 
-        // `poll` returns when a signal with a handler arrives, and this one says that the size changed
-        extern "C" fn ignore(_: i32) {}
-        let handler = SigAction::new(SigHandler::Handler(ignore), SaFlags::SA_RESTART, SigSet::empty());
-        // SAFETY: the handler does nothing
-        unsafe { sigaction(Signal::SIGWINCH, &handler) }?;
-
         let settings = tcgetattr(&input)?;
-        let mut terminal = Terminal { input, output, settings, shown: None, unread: Vec::new() };
+        let mut terminal = Terminal { input, output, signals, settings, shown: None, unread: Vec::new() };
         terminal.restore_after_panic()?;
         terminal.enter()?;
         Ok(terminal)
     }
 
-    /// Makes a panic give the terminal back before it prints its message.
+    /// Makes a panic give the terminal back before it prints its message, until this is dropped.
     fn restore_after_panic(&self) -> io::Result<()> {
-        static ONCE: Once = Once::new();
-        let terminal = Mutex::new((self.output.try_clone()?, self.settings.clone()));
-        ONCE.call_once(|| {
-            let default = panic::take_hook();
-            panic::set_hook(Box::new(move |info| {
-                if let Ok(mut terminal) = terminal.try_lock() {
-                    let (output, settings) = &mut *terminal;
-                    // There is no better way left to report an error than the message that follows
-                    let _ = output.write_all(LEAVE.as_bytes());
-                    let _ = tcsetattr(output, SetArg::TCSADRAIN, settings);
-                }
-                default(info);
-            }));
-        });
+        let input = self.input.try_clone()?;
+        let output = self.output.try_clone()?;
+        let settings = Mutex::new(self.settings.clone());
+        let default = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            // There is no better way left to report an error than the message that follows
+            let _ = (&output).write_all(LEAVE.as_bytes());
+            if let Ok(settings) = settings.try_lock() {
+                let _ = tcsetattr(&input, SetArg::TCSADRAIN, &settings);
+            }
+            default(info);
+        }));
         Ok(())
     }
 
@@ -226,9 +222,9 @@ impl Terminal {
 
     /// Undoes [`Self::enter`].
     fn leave(&mut self) -> io::Result<()> {
-        self.output.write_all(LEAVE.as_bytes())?;
+        let written = self.output.write_all(LEAVE.as_bytes());
         tcsetattr(&self.input, SetArg::TCSADRAIN, &self.settings)?;
-        Ok(())
+        written
     }
 
     /// Becomes readable when keys were pressed.
@@ -323,12 +319,11 @@ impl Terminal {
     /// Copies text with a program for the clipboard, or if there is none, asks the terminal to.
     pub fn copy(&mut self, text: &[u8]) -> io::Result<Clipboard> {
         let copy_with = |command: &[&str]| -> io::Result<bool> {
-            let mut child = Command::new(command[0])
-                .args(&command[1..])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()?;
+            let mut program = Command::new(command[0]);
+            program.args(&command[1..]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+            // SAFETY: changing the mask is allowed between fork and exec
+            unsafe { program.pre_exec(|| Ok(SigSet::empty().thread_set_mask()?)) };
+            let mut child = program.spawn()?;
             let written = child.stdin.take().expect("it is a pipe").write_all(text);
             Ok(child.wait()?.success() && written.is_ok())
         };
@@ -348,40 +343,57 @@ impl Terminal {
     }
 }
 
-impl Drop for Terminal {
+impl Drop for Terminal<'_> {
     fn drop(&mut self) {
-        // If this fails, the terminal is gone
-        let _ = self.leave();
+        // A panic has already given the terminal back
+        if !thread::panicking() {
+            drop(panic::take_hook());
+            // If this fails, the terminal is gone
+            let _ = self.leave();
+        }
     }
 }
 
 /// The terminal while [`Terminal::suspend`] lent it.
-pub struct Dialog<'a> {
-    terminal: &'a mut Terminal,
+pub struct Dialog<'a, 'b> {
+    terminal: &'a mut Terminal<'b>,
 }
 
-impl Dialog<'_> {
+impl Dialog<'_, '_> {
+    /// Waits until the terminal sends something. Returns false if the user pressed Ctrl+C first.
+    fn wait(&self) -> io::Result<bool> {
+        let Terminal { input, signals, .. } = &self.terminal;
+        loop {
+            let mut fds = [input.as_fd(), signals.fd()].map(|fd| PollFd::new(fd, PollFlags::POLLIN));
+            match poll(&mut fds, PollTimeout::NONE) {
+                Ok(_) | Err(Errno::EINTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+            match signals.next()? {
+                Some(Signal::SIGINT)  => return Ok(false),
+                Some(Signal::SIGTERM) => return Err(interrupted()),
+                _ => {}
+            }
+            if fds[0].any() == Some(true) {
+                return Ok(true);
+            }
+        }
+    }
+
     pub fn print(&mut self, text: &str) -> io::Result<()> {
         self.terminal.output.write_all(text.as_bytes())
     }
 
-    /// Reads a line, without spaces at its ends. Returns None if the user pressed Ctrl+C or Ctrl+D instead.
+    /// Reads a line, without spaces at its ends. Returns None if the user pressed Ctrl+C or Ctrl+D
+    /// instead.
     pub fn read_line(&mut self) -> io::Result<Option<Vec<u8>>> {
-        extern "C" fn ignore(_: i32) {}
-        let handler = SigAction::new(SigHandler::Handler(ignore), SaFlags::empty(), SigSet::empty());
-        // SAFETY: the handler does nothing
-        let before = unsafe { sigaction(Signal::SIGINT, &handler) }?;
         // The terminal lets the user edit the line, and only then sends it
-        let mut line = vec![0; 4096];
-        let length = self.terminal.input.read(&mut line);
-        // SAFETY: this is the action that was there before
-        unsafe { sigaction(Signal::SIGINT, &before) }?;
-        match length {
-            Ok(length) => line.truncate(length),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(None),
-            Err(error) => return Err(error),
+        if !self.wait()? {
+            return Ok(None);
         }
-        Ok(line.strip_suffix(b"\n").map(|text| text.trim_ascii().to_vec()))
+        let mut line = vec![0; 4096];
+        let length = self.terminal.input.read(&mut line)?;
+        Ok((length > 0).then(|| line[..length].trim_ascii().to_vec()))
     }
 
     /// Waits for a key.
@@ -392,10 +404,10 @@ impl Dialog<'_> {
         raw.local_flags.insert(LocalFlags::ECHO);
         tcsetattr(input, SetArg::TCSADRAIN, &raw)?;
         let key = loop {
-            let mut fds = [PollFd::new(self.terminal.input.as_fd(), PollFlags::POLLIN)];
-            match poll(&mut fds, PollTimeout::NONE) {
-                Ok(_) | Err(Errno::EINTR) => {}
-                Err(error) => break Err(error.into()),
+            match self.wait() {
+                Ok(true)   => {}
+                Ok(false)  => break Ok(Key::Ctrl('c')),
+                Err(error) => break Err(error),
             }
             if let Some(key) = self.terminal.read_key().transpose() {
                 break key;

@@ -3,11 +3,23 @@
 use std::collections::HashMap;
 
 use crate::dataset::{Baseline, Dataset, Main, Totals, TreeNodeId};
+use crate::disk_map::DiskMap;
 use crate::rules::PathRule;
 
 pub struct Datasets {
     pub main:     Dataset<Main>,
     pub baseline: Option<Dataset<Baseline>>,
+    /// None if the main dataset was imported.
+    pub live: Option<Live>,
+}
+
+/// What is known about the main dataset while btdu samples it.
+pub struct Live {
+    pub is_paused: bool,
+    /// Whether btdu mounted the filesystem itself, so that no other program finds files at
+    /// [`Dataset::fs_path`].
+    pub is_auto_mounted: bool,
+    pub disk_map: DiskMap,
 }
 
 /// A file, a directory, or something special. It is only valid until the trees change.
@@ -141,6 +153,11 @@ impl Datasets {
         size_change(self.main.size(samples(&self.totals(item))), self.baseline_size(item, samples))
     }
 
+    /// Whether samples can be added now.
+    pub fn takes_samples(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| !live.is_paused) && self.rebuild_progress().is_none()
+    }
+
     // Computing the trees again
 
     /// Starts to compute both trees again, because the rules have changed.
@@ -184,7 +201,7 @@ mod tests {
         for names in [[&b"d"[..], b"old 1"], [b"d", b"same"], [b"d", b"old 2"]] {
             baseline.tree.find_or_add_path(baseline.tree.root(), names);
         }
-        let data = Datasets { main, baseline: Some(baseline) };
+        let data = Datasets { main, baseline: Some(baseline), live: None };
         let directory = data.list(data.root())[0];
         let items: Vec<_> = data
             .list(directory)

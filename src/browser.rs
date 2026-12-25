@@ -4,10 +4,14 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::comparison::{Datasets, Item};
 use crate::dataset::{Main, Totals, TreeNodeId};
+use crate::mount::check_live_target;
 use crate::names::{is_special, print_name};
 use crate::options::ExportFormat;
 use crate::rules::{PathRule, RuleKind};
@@ -40,6 +44,14 @@ enum Mode {
     /// Shows details about the directory.
     Info,
     Help,
+}
+
+/// A question that covers everything else until it is answered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Popup {
+    ExportFormat,
+    /// Whether to replace the samples by new ones.
+    Restart,
 }
 
 /// How far text or a list is scrolled in one direction, in lines or columns.
@@ -155,6 +167,10 @@ pub enum Request {
     Suspend,
     /// Draw the whole screen again.
     Redraw,
+    /// Stop to take samples, or go on.
+    TogglePause,
+    /// Replace the samples by new ones.
+    Restart,
     /// Copy this path.
     Copy(Vec<u8>),
     /// Ask for the name of a file, and write the data to it.
@@ -164,8 +180,7 @@ pub enum Request {
 pub struct Browser {
     place: Place,
     mode: Mode,
-    /// Whether the user is asked for the format of an export.
-    asks_for_format: bool,
+    popup: Option<Popup>,
 
     /// By the path of the directory.
     lists: HashMap<ItemPath, ListState>,
@@ -228,7 +243,7 @@ impl Browser {
         Browser {
             place: Place::Directory(Vec::new()),
             mode: Mode::List,
-            asks_for_format: false,
+            popup: None,
             lists: HashMap::new(),
             list_of_marks: ListState::default(),
             text_scroll: Scroll::default(),
@@ -254,6 +269,11 @@ impl Browser {
         let text = text.into();
         let time = Duration::from_millis(100) * text.len() as u32;
         self.message = Some((text, Instant::now() + time));
+    }
+
+    /// When the message that is shown now disappears.
+    pub fn message_end(&self) -> Option<Instant> {
+        self.message.as_ref().map(|(_, end)| *end)
     }
 
     fn list_state(&mut self) -> &mut ListState {
@@ -563,7 +583,21 @@ impl Browser {
                 self.ratio = ratio;
                 self.show_message(format!("Showing {name}"));
             }
-            Key::Char('O') => self.asks_for_format = true,
+            Key::Char('R') => {
+                let mut result = Ok(());
+                if data.live.is_none() {
+                    let fs_path = Path::new(OsStr::from_bytes(&data.main.fs_path));
+                    result = check_live_target(fs_path, data.main.fs_id);
+                }
+                match result {
+                    Ok(())     => self.popup = Some(Popup::Restart),
+                    Err(error) => self.show_message(format!("Cannot start live sampling: {error}")),
+                }
+            }
+            Key::Char('O') => self.popup = Some(Popup::ExportFormat),
+            Key::Char('y') if data.live.as_ref().is_some_and(|live| live.is_auto_mounted) => {
+                self.show_message("Clipboard copy not available in auto-mount mode");
+            }
             Key::Char('y') => {
                 let Some(item) = self.selected() else {
                     self.show_message("Nothing selected to copy.");
@@ -623,13 +657,13 @@ impl Browser {
             Key::Char('d') => ExportFormat::Du,
             Key::Char('h') => ExportFormat::Human,
             Key::Char('q') | Key::Escape => {
-                self.asks_for_format = false;
+                self.popup = None;
                 self.show_message("Export cancelled.");
                 return None;
             }
             _ => return None,
         };
-        self.asks_for_format = false;
+        self.popup = None;
         Some(Request::Export(format))
     }
 
@@ -637,6 +671,7 @@ impl Browser {
     pub fn handle_key(&mut self, key: Key, data: &mut Datasets) -> Option<Request> {
         self.message = None;
         match key {
+            Key::Char('p') if data.live.is_some() => return Some(Request::TogglePause),
             Key::Char('p') => {
                 self.show_message("Viewing an imported file, cannot pause / unpause");
                 return None;
@@ -649,8 +684,17 @@ impl Browser {
         if data.rebuild_progress().is_some() {
             return None;
         }
-        if self.asks_for_format {
-            return self.handle_format_key(key);
+        match self.popup {
+            Some(Popup::ExportFormat) => return self.handle_format_key(key),
+            Some(Popup::Restart) => {
+                self.popup = None;
+                if key == Key::Char('Y') {
+                    return Some(Request::Restart);
+                }
+                self.show_message("Sampling restart cancelled.");
+                return None;
+            }
+            None => {}
         }
         let mut request = None;
         match self.mode {

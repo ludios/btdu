@@ -24,7 +24,9 @@ mod probe;
 mod protocol;
 mod random;
 mod rules;
+mod sampler;
 mod samples;
+mod signals;
 mod terminal;
 mod text;
 mod units;
@@ -33,14 +35,22 @@ mod worker;
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
+use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::process::ExitCode;
+use std::thread;
 
 use nix::sys::resource::{Resource, getrlimit, rlim_t, setrlimit};
+use nix::sys::signal::Signal;
 
 use comparison::Datasets;
-use dataset::Dataset;
+use dataset::{Baseline, Dataset, Main};
 use options::{Export, ExportFormat, Options};
+use random::Random;
+use rules::{PathRule, RuleKind};
+use sampler::{Sampler, Settings};
+use signals::Signals;
+use units::{human_duration, human_size};
 
 /// Reads a `.btdu` file. `expert` is whether to show all metrics.
 fn import<D>(path: &Path, expert: bool) -> Result<Dataset<D>, String> {
@@ -78,10 +88,8 @@ fn export(data: &Datasets, format: ExportFormat, seen_as: bool, path: Option<&Pa
     }
 }
 
-/// Imports the file to compare with, and warns if comparing makes little sense.
-fn import_baseline(path: &Path, main: &Dataset<dataset::Main>) -> Result<Dataset<dataset::Baseline>, String> {
-    eprintln!("Loading comparison baseline...");
-    let baseline = import(path, main.expert)?;
+/// Warns if comparing with the baseline makes little sense.
+fn check_baseline(main: &Dataset<Main>, baseline: &Dataset<Baseline>) {
     if baseline.physical != main.physical {
         eprintln!("Warning: Physical mode mismatch between files");
     }
@@ -91,7 +99,42 @@ fn import_baseline(path: &Path, main: &Dataset<dataset::Main>) -> Result<Dataset
         eprintln!("  Current:  {}", json::print_uuid(main.fs_id));
         eprintln!("  Baseline: {}", json::print_uuid(baseline.fs_id));
     }
-    Ok(baseline)
+}
+
+/// Finds the filesystem to sample, and reads the rules that choose the representative of a group.
+///
+/// Returns an empty dataset for it, the rules, and whether btdu mounted the filesystem itself.
+fn prepare(options: &Options) -> Result<(Dataset<Main>, Vec<PathRule>, bool), String> {
+    let path = rules::normalize(Path::new(&options.path));
+    let mut rules = Vec::new();
+    for (kind, patterns) in [(RuleKind::Prefer, &options.prefer), (RuleKind::Ignore, &options.ignore)] {
+        for pattern in patterns {
+            let rule = PathRule::parse(kind, pattern, &path);
+            rules.push(rule.map_err(|error| format!("Can't understand '{}': {error}", pattern.display()))?);
+        }
+    }
+    let mut main = Dataset::new();
+    let (fs_path, is_auto_mounted) = mount::find_top_level(&path, options.auto_mount)?;
+    main.fs_path = fs_path.into_os_string().into_vec();
+    main.expert = options.expert;
+    main.physical = options.physical;
+    Ok((main, rules, is_auto_mounted))
+}
+
+/// Takes samples until one of the limits is reached, or the user or the system asks btdu to stop.
+fn sample(data: &mut Datasets, sampler: &mut Sampler, signals: &Signals, rules: &[PathRule]) -> Result<(), String> {
+    while !sampler.is_at_limit(&data.main) {
+        sampler.wait(data, &[signals.fd()], None).map_err(|error| error.to_string())?;
+        if let Some(Signal::SIGINT | Signal::SIGTERM) = signals.next().map_err(|error| error.to_string())? {
+            break;
+        }
+        sampler.receive(data, rules)?;
+    }
+    let samples = data.main.total_samples();
+    let resolution = data.main.total_size.checked_div(samples).map_or("-".to_string(), |size| human_size(size as f64));
+    let time = human_duration(sampler.elapsed().as_nanos() as f64);
+    eprintln!("Collected {samples} samples (achieving a resolution of ~{resolution}) in {time}.");
+    Ok(())
 }
 
 /// Does what the options ask for. Returns an error message for the user if that fails.
@@ -103,27 +146,56 @@ fn run(options: Options) -> Result<(), String> {
         return worker::run(Path::new(&options.path), options.physical, options.seed).map_err(|error| error.to_string());
     }
     let export_options = options.export()?;
-    if !options.import {
-        return Err("the Rust version of btdu can't take samples yet".to_string());
+
+    let main;
+    let mut rules = Vec::new();
+    let mut is_auto_mounted = false;
+    if options.import {
+        eprintln!("Loading results from file...");
+        main = import(Path::new(&options.path), options.expert)?;
+    } else {
+        (main, rules, is_auto_mounted) = prepare(&options)?;
+    }
+    let mut data = Datasets { main, baseline: None, live: None };
+    if let Some(path) = &options.compare {
+        eprintln!("Loading comparison baseline...");
+        data.baseline = Some(import(path, options.expert)?);
     }
 
-    eprintln!("Loading results from file...");
-    let main = import(Path::new(&options.path), options.expert)?;
-    let mut baseline = None;
-    if let Some(path) = &options.compare {
-        baseline = Some(import_baseline(path, &main)?);
+    // Nothing may interrupt btdu while its interface is on the terminal. The workers inherit this:
+    // the terminal sends Ctrl+C to them too, but they must go on until this process stops them
+    let signals = Signals::catch().map_err(|error| format!("Can't catch signals: {error}"))?;
+    let mut random = Random::new(options.seed);
+    let workers = match options.procs {
+        0     => thread::available_parallelism().map_or(1, |count| count.get()),
+        count => count as usize,
+    };
+    let mut sampler = Sampler::new(Settings {
+        seeds: (0..workers).map(|_| random.next_u32()).collect(),
+        max_samples: options.max_samples,
+        max_time: options.max_time,
+        min_resolution: options.min_resolution,
+        is_auto_mounted,
+    });
+    if !options.import {
+        sampler.start(&mut data)?;
     }
-    let mut data = Datasets { main, baseline };
+    if let Some(baseline) = &data.baseline {
+        check_baseline(&data.main, baseline);
+    }
 
     if !options.headless {
-        let is_complete = interface::run(&mut data, Vec::new(), options.export_seen_as)
-            .map_err(|error| format!("Can't show the interface: {error}"))?;
-        if !is_complete {
-            return Err("interrupted".to_string());
+        interface::run(&mut data, &mut sampler, &signals, rules, &options).map_err(|error| error.to_string())?;
+    } else {
+        if !options.import {
+            sample(&mut data, &mut sampler, &signals, &rules)?;
         }
-    } else if !options.du && export_options.is_none() {
-        export(&data, ExportFormat::Human, false, None)?;
+        if !options.du && export_options.is_none() {
+            export(&data, ExportFormat::Human, false, None)?;
+        }
     }
+    sampler.stop();
+    drop(signals);
     if let Some(Export { path, format }) = export_options {
         eprintln!("Exporting results...");
         export(&data, format, options.export_seen_as, path.as_deref())?;
@@ -133,6 +205,9 @@ fn run(options: Options) -> Result<(), String> {
     }
     if options.du {
         export(&data, ExportFormat::Du, false, None)?;
+    }
+    if options.wait_for_subprocesses {
+        sampler.stop_and_wait().map_err(|error| format!("Can't wait for the sampling processes: {error}"))?;
     }
     Ok(())
 }

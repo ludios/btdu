@@ -1,20 +1,22 @@
 //! Runs the interactive interface on the terminal.
 
+use std::error::Error;
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use nix::errno::Errno;
-use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+use nix::sys::signal::Signal;
 
 use crate::browser::{Browser, Request};
 use crate::comparison::Datasets;
 use crate::export;
 use crate::json::print_uuid;
-use crate::options::ExportFormat;
+use crate::options::{ExportFormat, Options};
 use crate::rules::PathRule;
+use crate::sampler::Sampler;
+use crate::signals::{Signals, interrupted};
 use crate::terminal::{Clipboard, Dialog, Key, Terminal};
 
 /// Asks for the name of a file, and writes the data to it. Returns a message about the result.
@@ -54,52 +56,82 @@ fn ask_and_export(ask: &mut Dialog, data: &Datasets, format: ExportFormat, seen_
     }
 }
 
-/// Lets the user browse the data until they quit. Returns false if they pressed Ctrl+C.
+/// Lets the user browse the data, and takes samples if it isn't an import, until the user quits.
 ///
-/// `rules` choose the representative of a group. `seen_as` is whether JSON files that the user
-/// exports have the other paths of each file.
-pub fn run(data: &mut Datasets, rules: Vec<PathRule>, seen_as: bool) -> io::Result<bool> {
-    /// How often to show the progress of computing the tree again.
-    const REBUILD_INTERVAL: Duration = Duration::from_millis(200);
-    let mut terminal = Terminal::start()?;
+/// `rules` choose the representative of a group, and the first ones come first. Returns the error
+/// of [`interrupted`] if the user pressed Ctrl+C.
+pub fn run(
+    data: &mut Datasets,
+    sampler: &mut Sampler,
+    signals: &Signals,
+    rules: Vec<PathRule>,
+    options: &Options,
+) -> Result<(), Box<dyn Error>> {
+    let interval = options.interval.unwrap_or(Duration::from_millis(500));
+    let mut terminal = Terminal::start(signals)?;
     let mut browser = Browser::new(rules);
+    // When to draw again, unless something happens before that
+    let mut next_draw = Some(Instant::now());
     loop {
-        browser.refresh(data);
-        terminal.draw(|wand| browser.draw(data, wand))?;
-        let mut timeout = PollTimeout::NONE;
-        if data.rebuild_progress().is_some() {
-            timeout = PollTimeout::ZERO;
-            let next_draw = Instant::now() + REBUILD_INTERVAL;
-            while data.rebuild_progress().is_some() && Instant::now() < next_draw {
-                data.continue_rebuild(browser.rules());
+        if next_draw.is_some_and(|time| time <= Instant::now()) {
+            browser.refresh(data);
+            terminal.draw(|wand| browser.draw(data, wand))?;
+            next_draw = browser.message_end();
+            if data.takes_samples() || data.rebuild_progress().is_some() {
+                next_draw = Some(Instant::now() + interval);
             }
         }
 
-        let mut fds = [PollFd::new(terminal.input(), PollFlags::POLLIN)];
-        match poll(&mut fds, timeout) {
-            // A signal arrives when the size of the terminal changes
-            Ok(_) | Err(Errno::EINTR) => {}
-            Err(error) => return Err(error.into()),
+        let end = if data.rebuild_progress().is_some() { Some(Instant::now()) } else { next_draw };
+        sampler.wait(data, &[terminal.input(), signals.fd()], end)?;
+        match signals.next()? {
+            Some(Signal::SIGWINCH) => next_draw = Some(Instant::now()),
+            Some(_)                => return Err(interrupted().into()),
+            None                   => {}
         }
         while let Some(key) = terminal.read_key()? {
+            next_draw = Some(Instant::now());
             match browser.handle_key(key, data) {
                 None                   => {}
-                Some(Request::Quit)    => return Ok(true),
-                Some(Request::Abort)   => return Ok(false),
+                Some(Request::Quit)    => return Ok(()),
+                Some(Request::Abort)   => return Err(interrupted().into()),
                 Some(Request::Suspend) => terminal.stop_process()?,
                 Some(Request::Redraw)  => terminal.forget_screen(),
+                Some(Request::TogglePause) => sampler.toggle_pause(data)?,
+                Some(Request::Restart)     => sampler.start(data)?,
                 Some(Request::Copy(path)) => browser.show_message(match terminal.copy(&path)? {
                     Clipboard::System   => "Path copied to system clipboard",
                     Clipboard::Terminal => "Path copied to terminal clipboard",
                 }),
                 Some(Request::Export(format)) => {
                     let export = |ask: &mut Dialog| {
-                        let message = ask_and_export(ask, data, format, seen_as)?;
+                        let message = ask_and_export(ask, data, format, options.export_seen_as)?;
                         ask.print(&format!("{message}\n"))?;
                         io::Result::Ok(message)
                     };
                     browser.show_message(terminal.suspend(export)??);
                 }
+            }
+        }
+
+        if data.rebuild_progress().is_some() {
+            data.continue_rebuild(browser.rules());
+            if data.rebuild_progress().is_none() {
+                next_draw = Some(Instant::now());
+            }
+        } else if data.takes_samples() {
+            sampler.receive(data, browser.rules())?;
+        }
+        if sampler.is_at_limit(&data.main) {
+            if options.exit_on_limit {
+                return Ok(());
+            }
+            // Only once, so that the user can go on
+            sampler.forget_limits();
+            if data.live.as_ref().is_some_and(|live| !live.is_paused) {
+                sampler.toggle_pause(data)?;
+                terminal.beep()?;
+                next_draw = Some(Instant::now());
             }
         }
     }

@@ -3,10 +3,11 @@
 use std::time::Instant;
 
 use super::explain::{explain, find_error};
-use super::{Browser, Metric, Mode, Place, Ratio, Scroll, SortKey, file_names, full_path, printed_name};
+use super::{Browser, Metric, Mode, Place, Popup, Ratio, Scroll, SortKey, file_names, full_path, printed_name};
 use crate::abbreviate::abbreviate;
 use crate::comparison::{Datasets, Item, size_change};
 use crate::dataset::Totals;
+use crate::disk_map::{Category, DiskMap};
 use crate::estimate::{Estimate, describe_undiscovered};
 use crate::names::print_name;
 use crate::rules::RuleKind;
@@ -57,6 +58,46 @@ fn draw_more(wand: &mut Wand, text: &str) {
 /// Text that says that a key shows more.
 fn more_with(keys: &str) -> String {
     format!(" more - press {keys} to view ")
+}
+
+/// Draws what the samples found in each part of the space.
+fn draw_disk_map(wand: &mut Wand, disk_map: &DiskMap) {
+    // The largest one that fits. A character is about twice as high as it is wide
+    let mut columns = 128;
+    while columns > 8 && columns > wand.width() - 2 {
+        columns /= 2;
+    }
+    let cells = disk_map.summarize((columns * columns / 2) as usize);
+    let groups = || cells.iter().flatten().filter(|cell| cell.0 == Category::Data && cell.1 > 0).map(|cell| f64::from(cell.1));
+    let fewest = groups().fold(f64::INFINITY, f64::min);
+    let most   = groups().fold(0.0, f64::max);
+    let symbol = |cell: &Option<(Category, u32)>| match *cell {
+        None                             => '?',
+        Some((Category::Unallocated, _)) => 'U',
+        Some((Category::Slack,       _)) => 'S',
+        Some((Category::Metadata,    _)) => 'M',
+        Some((Category::System,      _)) => 'Y',
+        Some((Category::Unreachable, _)) => 'R',
+        Some((Category::Unused,      _)) => 'X',
+        Some((Category::Error,       _)) => 'E',
+        Some((Category::Orphan,      _)) => 'O',
+        Some((Category::Data,   groups)) => match (f64::from(groups) - fewest) / (most - fewest) {
+            density if density < 0.25 => '░',
+            density if density < 0.5  => '▒',
+            density if density < 0.75 => '▓',
+            // Also if all have the same number
+            _                         => '█',
+        },
+    };
+    wand.write("Disk map:");
+    wand.end_line();
+    for line in cells.chunks(columns as usize) {
+        wand.write(&line.iter().map(symbol).collect::<String>());
+        wand.end_line();
+    }
+    wand.write_markup(
+        "\n█▓▒░=density ?=unknown U=unallocated S=slack M=metadata Y=system R=unreachable X=unused E=error O=orphan\n\n",
+    );
 }
 
 struct Panel<'a> {
@@ -150,7 +191,13 @@ impl Browser {
         wand.end_line();
 
         let mut x = wand.width();
-        for (is_shown, text) in [(true, " [IMPORT] "), (data.baseline.is_some(), " [COMPARE] ")] {
+        let live = data.live.as_ref();
+        for (is_shown, text) in [
+            (live.is_none(),                             " [IMPORT] "),
+            (live.is_some_and(|live| live.is_paused),       " [PAUSED] "),
+            (data.baseline.is_some(),                    " [COMPARE] "),
+            (live.is_some_and(|live| live.is_auto_mounted), " [AUTO-MOUNT] "),
+        ] {
             if is_shown {
                 let width = text.len() as i32;
                 x -= width;
@@ -389,6 +436,9 @@ impl Browser {
             wand.write_markup(&text);
             wand.write_markup("\n\n");
         }
+        if let Some(live) = data.live.as_ref().filter(|_| is_root) {
+            draw_disk_map(wand, &live.disk_map);
+        }
         if let Some((number, message)) = find_error(&names) {
             wand.write_markup(&format!("Error code: {number}\nError message: {message}\n\n"));
         }
@@ -421,7 +471,8 @@ impl Browser {
         wand.end_line();
 
         let path = matches!(subject, Subject::Item(_)).then(|| full_path(data, &names)).flatten();
-        if let Some(path) = &path {
+        let is_auto_mounted = data.live.as_ref().is_some_and(|live| live.is_auto_mounted);
+        if let Some(path) = path.as_ref().filter(|_| !is_auto_mounted) {
             wand.x_overflow = Overflow::Wrap;
             wand.write(&format!("Full path: {}", String::from_utf8_lossy(path)));
             wand.end_line();
@@ -614,7 +665,8 @@ impl Browser {
             } else {
                 String::from_utf8_lossy(&printed_path(&names)).into_owned()
             };
-            let (x, y) = (wand.x, wand.y);
+            let x = wand.x;
+            let y = wand.y;
             wand.window(x, y, name_width, 1).write_without_middle(&name);
             wand.x += name_width;
             wand.end_line();
@@ -759,13 +811,13 @@ impl Browser {
         });
     }
 
-    /// Draws a window with a frame in the middle of the screen. `text` has markup.
-    fn draw_popup(wand: &mut Wand, title: &str, text: &str) {
+    /// Draws a window with a frame in the middle of the screen, and in it what `draw` draws.
+    fn draw_popup(wand: &mut Wand, title: &str, draw: impl Fn(&mut Wand)) {
         let width = wand.width();
         let height = wand.height();
         let mut room = wand.window(0, 0, width - 6, height);
         room.x_overflow = Overflow::WrapWords;
-        let (text_width, text_height) = room.measure(|wand| wand.write_markup(text));
+        let (text_width, text_height) = room.measure(&draw);
 
         let popup_width  = text_width + 6;
         let popup_height = text_height + 4;
@@ -786,7 +838,30 @@ impl Browser {
         }
         let mut inside = popup.window(3, 2, text_width, text_height);
         inside.x_overflow = Overflow::WrapWords;
-        inside.write_markup(text);
+        draw(&mut inside);
+    }
+
+    /// Writes the text of a popup.
+    fn draw_question(data: &Datasets, wand: &mut Wand, popup: Popup) {
+        match popup {
+            Popup::ExportFormat => wand.write_markup(
+                "Select export format:\n\n  \
+                 [j]  JSON (.json)\n  \
+                 [b]  Binary (.btdu)\n  \
+                 [d]  du format (.du)\n  \
+                 [h]  Human-readable (.txt)\n\n\
+                 Press key to select, or [q] to cancel.\n",
+            ),
+            Popup::Restart => {
+                if data.live.is_some() {
+                    wand.write_markup("Restart sampling? Collected samples will be cleared and sampling will resume.");
+                } else {
+                    wand.write(&format!("Start live sampling of {}?", String::from_utf8_lossy(&data.main.fs_path)));
+                    wand.write_markup("\n\nImported sample data will be cleared and replaced by live samples.");
+                }
+                wand.write_markup("\n\nPress Shift+Y to confirm, any other key to cancel.");
+            }
+        }
     }
 
     /// Draws a message in the lower right corner.
@@ -846,22 +921,17 @@ impl Browser {
         }
 
         if let Some(progress) = data.rebuild_progress() {
-            Self::draw_popup(wand, "Recalculating", &format!("{progress}\n"));
-        } else if self.asks_for_format {
-            Self::draw_popup(
-                wand,
-                "Export Format",
-                "Select export format:\n\n  \
-                 [j]  JSON (.json)\n  \
-                 [b]  Binary (.btdu)\n  \
-                 [d]  du format (.du)\n  \
-                 [h]  Human-readable (.txt)\n\n\
-                 Press key to select, or [q] to cancel.\n",
-            );
+            Self::draw_popup(wand, "Recalculating", |wand| wand.write_markup(&format!("{progress}\n")));
+        } else if let Some(popup) = self.popup {
+            let title = match popup {
+                Popup::ExportFormat                   => "Export Format",
+                Popup::Restart if data.live.is_some() => "Restart sampling",
+                Popup::Restart                        => "Start live sampling",
+            };
+            Self::draw_popup(wand, title, |wand| Self::draw_question(data, wand, popup));
         }
-        if let Some((text, until)) = &self.message
-            && Instant::now() < *until
-        {
+        self.message.take_if(|(_, end)| *end <= Instant::now());
+        if let Some((text, _)) = &self.message {
             Self::draw_message(wand, text);
         }
     }

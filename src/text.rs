@@ -169,7 +169,7 @@ mod tests {
 
     fn tree(main: Dataset<Main>, baseline: Option<Dataset<Baseline>>) -> String {
         let mut out = Vec::new();
-        write_tree(&Datasets { main, baseline }, &mut out).unwrap();
+        write_tree(&Datasets { main, baseline, live: None }, &mut out).unwrap();
         String::from_utf8(out).unwrap()
     }
 
