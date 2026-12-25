@@ -300,8 +300,8 @@ fn run(seed: u32) -> [usize; 5] {
                 while data.rebuild_progress().is_some() {
                     data.continue_rebuild(&rules);
                 }
-                data.forget_marked();
-                model.since_mark.clear();
+                let samples_of = |group: &ModelGroup| vec![(group.root.clone(), group.paths.clone()); group.samples.len()];
+                model.since_mark = model.groups.iter().flat_map(samples_of).collect();
                 for group in &mut model.groups {
                     group.representative = choose(&group.paths, &rules);
                 }

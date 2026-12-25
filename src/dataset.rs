@@ -552,7 +552,7 @@ impl<D> Dataset<D> {
         for totals in self.totals.iter_mut() {
             *totals = Totals::default();
         }
-        self.mark_samples = 0;
+        self.forget_marked();
     }
 
     /// Starts to compute the tree again, because the rules have changed.
@@ -588,7 +588,6 @@ impl<D> Dataset<D> {
     /// Forgets all samples. The nodes stay, with their marks.
     pub fn reset(&mut self) {
         self.clear_tree();
-        self.marked_exclusive = SampleData::default();
         self.rebuilt_groups = None;
         self.groups = Arena::new();
         self.group_paths = Vec::new();
