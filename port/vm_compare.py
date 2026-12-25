@@ -6,8 +6,8 @@ compared = []
 
 
 def compare_programs():
-    """Compare both programs on the btrfs filesystem that is mounted now, if there is one."""
-    path = machine.execute("findmnt -nro TARGET -t btrfs | grep '^/mnt/' | head -1")[1].strip()
+    """Compare both programs on the btrfs filesystem whose top-level subvolume is mounted now, if there is one."""
+    path = machine.execute("findmnt -nro TARGET -t btrfs -O subvolid=5 | grep '^/mnt/' | head -1")[1].strip()
     if not path:
         return
     machine.succeed("sync")
