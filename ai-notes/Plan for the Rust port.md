@@ -48,7 +48,7 @@ For each step:
 1. Read the D code and the notes for the step. List its observable behavior: errors, order, ties, empty input, names that aren't UTF-8.
 2. Port the D unit tests, then the code. Follow the prompt at the end of [Porting D to Rust.md](Porting%20D%20to%20Rust.md).
 3. Run the comparisons. Then insert 5 likely mistakes, one at a time, and check that the comparisons find each.
-4. Run `cargo test` on x86-64 and on `i686-unknown-linux-musl`, which runs natively here and has the pointer size of armv6l **(ran)**. Run `cargo clippy`.
+4. Run `cargo test` on x86-64, and on 32 bits: on `i686-unknown-linux-musl`, which runs natively here, and with `qemu-arm -cpu arm1176` on armv6l **(ran, with a small program)**. Run `cargo clippy`.
 5. Commit in small pieces, and update the table of steps.
 6. Run `review-commits` once for all commits of the step. Go on with the next step while the reviews run.
 
@@ -58,7 +58,8 @@ If a decision is missing, choose what the D program does, and add the question t
 
 - The differences that the data model note lists: rows for items that only the baseline has, and exports without unused names.
 - The order of `seenAs`, and of the paths in a group.
-- The last digit of a size that is exactly halfway between two printed values, and the extreme sample positions, both caused by 80-bit `real`.
+- The last digit of a size that is exactly halfway between two printed values, and the sector (`sampleIndexToSector`) of a few extreme positions, both caused by 80-bit `real`. The positions themselves must be the same.
+- The order of rows with equal sizes in the text output, where D's sort is unstable. Break ties by name.
 - The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay.
 - Bugs that can't happen with the new data model.
 - Deletion is stricter: see step 8.
@@ -84,19 +85,19 @@ Add to this list before you accept another difference.
 
 In `port/`, which step 9 deletes:
 
-- **The D program**, built with `nix build` from commit 229325531180. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
-- **Test data**, all synthetic: a Python script that writes random `.btdu` (versions 1 and 2) and JSON files from the format documentation in `binexp.d`; and exports of real sampling, copied out of the test VM. Include reflinks, snapshots, several profiles, `--physical`, `--expert`, `<ERROR>` nodes, names over 23 bytes, names that aren't UTF-8, wide characters, and deep directories.
+- **The D program**, built with `nix build` from commit 195a9c92f1ea. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
+- **Test data**, all synthetic: a Python script that writes random `.btdu` (versions 1 and 2) and JSON files; and exports of real sampling, copied out of the test VM. For the `.btdu` format, follow `visitSharingGroup` in `binexp.d`, because the overview above it leaves out some fields. Include reflinks, snapshots, several profiles, `--physical`, `--expert`, `<ERROR>` nodes, names over 23 bytes, names that aren't UTF-8, wide characters, and deep directories.
 - **`compare`**: runs both programs with each headless command on each file, brings the exports into a normal form (the tricky areas note says how), and compares files, stdout, stderr and exit status. It prints how many comparisons it made. The D program's headless output was the same in each of 3 runs **(ran)**.
-- **`screens`**: runs both programs in tmux, sends the same keys, and compares `tmux capture-pane -e -p` after every key, so text, colors and cursor must match. With D against D, 30 keys gave the same screens in 3 runs **(ran)**. It plays written key sequences, and random ones from a seed, at 3 terminal sizes. Run sessions in parallel, and wait until the screen stops changing instead of for a fixed time.
-- **Coverage of the D code**: `dub build --build=cov` writes a `.lst` file per module with a count for each line **(ran)**. Give each run a directory of its own and add up the counts afterwards, because the runtime's `merge` option crashes at exit. Run btdu to its normal end; a killed process doesn't write anything. Use this build in the VM test too, for the sampling code.
+- **`screens`**: runs both programs in tmux, sends the same keys, and compares `tmux capture-pane -e -p` after every key, so text and colors must match. Also compare the cursor, which only `tmux display -p '#{cursor_x},#{cursor_y} #{cursor_flag}'` shows. With D against D, 30 keys gave the same screens in 3 runs **(ran)**. It plays written key sequences, and random ones from a seed, at 3 terminal sizes. Run sessions in parallel. A key may not have been handled yet when the screen looks stable, so repeat a session with longer waits before you believe a difference.
+- **Coverage of the D code**: `dub build --build=cov` writes a `.lst` file per module with a count for each line **(ran)**. Give each run a directory of its own and add up the counts afterwards, because the runtime's `merge` option crashes at exit. Run btdu to its normal end; a killed process doesn't write anything. A signal ends the sampling workers too, so for the VM, change `sample.d` in the coverage build so that a worker returns normally after some samples, and check that its report has lines that ran.
 
 Done when D compared with D has no differences, and the coverage report exists.
 
 ### 2. Crate, options, packages
 
-`Cargo.toml` in the top directory and the code in `src/`. All options of `main.d`, with the same conflicts between them. In `flake.nix`: `btdu-rs` as another package, `cargo test` and `clippy` as checks, the VM test for either program, and the three static builds.
+`Cargo.toml` in the top directory and the code in `src/`. All options of `main.d`, also the hidden ones (the package uses `--man`, and the VM test `--wait-for-subprocesses`), with the same conflicts between them. In `flake.nix`: `btdu-rs` as another package, `cargo test` and `clippy` as checks, the VM test for either program, and the three static builds.
 
-Make the static builds with prebuilt targets from [fenix](https://github.com/nix-community/fenix) and `rust-lld`: a prototype with all the crates below took 7 s for each of x86-64, aarch64, armv6l and i686, didn't need a C compiler for the target, and ran, under `qemu-arm -cpu arm1176` too **(ran)**. nixpkgs' own `pkgsStatic` would first have to compile `rustc` for the two ARM targets. The normal package uses the `rustc` from nixpkgs (1.89 in `flake.lock`).
+Make the static builds with prebuilt targets from [fenix](https://github.com/nix-community/fenix) and `rust-lld`: a prototype with all the crates below took 7 s for each of x86-64, aarch64, armv6l and i686, didn't need a C compiler for the target, and ran, under `qemu-arm -cpu arm1176` too **(ran)**. nixpkgs' own `pkgsStatic` would first have to build toolchains for the two ARM targets, which its binary cache doesn't have. The normal package uses the `rustc` from nixpkgs (1.89 in `flake.lock`).
 
 ### 3. Pure functions
 
@@ -114,11 +115,11 @@ Read and write `.btdu`, read and write JSON, `--du`, the text output, and `--com
 
 ### 6. Interface, on imports
 
-`Wand` on a grid of cells first, then the browser. The screens must match those of the D program. Rules (P and I), marks, sorting, comparing, and every popup work on imports; starting to sample and deleting come in the next steps. Done when the written key sequences and 10,000 random keys match, and all of `browser.d` that doesn't need a live filesystem was reached.
+`Wand` on a grid of cells first, then the browser. The screens must match those of the D program, except for the accepted differences. Rules (P and I), marks, sorting, comparing, and every popup work on imports; starting to sample and deleting come in the next steps. Done when the written key sequences and 10,000 random keys match, and all of `browser.d` that doesn't need a live filesystem was reached.
 
 ### 7. Sampling
 
-The ioctls, the worker processes, `--auto-mount`, the limits, seeds, restarting, and the main loop. Keep worker processes. Compare in the VM: on a filesystem that nothing writes to, `-j1 --seed=S --max-samples=N` must give the same export in both programs, except the durations. Then run the whole VM test with the Rust program.
+The ioctls, the worker processes, `--auto-mount`, the limits, seeds, restarting, and the main loop. Keep worker processes. Compare in the VM: on a filesystem that nothing writes to, `-j1 --seed=S --max-samples=N` must give the same export in both programs, except the durations. Then run the VM test with the Rust program, without `test_deletion_from_import`.
 
 Measure samples per second and memory of both programs there.
 
@@ -126,18 +127,21 @@ Measure samples per second and memory of both programs there.
 
 Don't copy D's way of finding the files, because it can delete files that the user didn't mean (the tricky areas note lists how). Instead:
 
-1. Turn the marked items into paths relative to the root of the filesystem, each once, with the exclusions from all profiles. An exclusion inside a subvolume prevents deleting that subvolume. The thread gets only this list, and no access to the tree.
-2. Open the root once and check its UUID. Look up every path from that descriptor, with `openat2` and `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS` and `RESOLVE_NO_XDEV`. This enters nested subvolumes, and refuses symlinks, `..` above the root, and mounts **(ran)**.
-3. Stop if an item was a file in the scan and is a directory now.
-4. Return what was deleted, also after an error, and evict exactly that.
+1. Refuse to import a name that is empty, `.` or `..`, or that contains `/`.
+2. Turn the selected or marked items into paths relative to the root of the filesystem, each once, with the exclusions from all profiles. The thread gets only this list, and can't access the tree. An exclusion inside a subvolume prevents deleting that subvolume.
+3. Before asking the user, look at the items on disk, and say in the question which ones are directories. An export doesn't tell whether a name was a file or a directory without sampled children.
+4. Open the root once. Check that it is the top-level subvolume, and that its UUID is the expected one; an import without a UUID can't delete. Use only this descriptor from then on.
+5. Look up the directory that contains an item with `openat2` and `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS` and `RESOLVE_NO_XDEV`. This enters nested subvolumes, and refuses symlinks, `..` above the root, and mounts **(ran)**. Then remove the item by its name in that directory with `unlinkat`, which removes a symlink itself instead of what it points to. `openat2` needs Linux 5.6; on an older kernel, refuse to delete.
+6. Stop if an item was a file in step 3 and is a directory now. Ask again for each subvolume, as D does.
+7. Return the paths that were deleted, also after an error, and evict exactly those, under every profile.
 
-Most of this can be tested without root and without the VM: `/tmp` on this machine is btrfs, where any user can create a subvolume, and can remove it with `rmdir` once it is empty **(ran)**.
+Test most of this without root and without the VM: `/tmp` on this machine is btrfs (check with `stat -f`), where any user can create a subvolume, and can remove it with `rmdir` once it is empty **(ran)**. Test in the VM what needs root: deleting nested subvolumes, exclusions inside them, mounts below the root, and errors partway. Then the whole VM test must pass.
 
-At the end, write a script for the user to run as root: it samples a real filesystem with both programs and the same seeds, without deleting anything, and reports differences, memory and speed without printing file names.
+At the end, write a script for the user to run as root: it samples a real filesystem with both programs and the same seeds, without deleting anything, and reports memory, speed, and how far the sizes are apart, without printing file names. Files that change in between cause differences that aren't mistakes.
 
 ### 9. Switch to Rust
 
-After the user has run that script: make the Rust program the default package, and use it in the NixOS module and in CI. Record the D program's output and screens for a small part of the test data, and keep them as tests, so that the tests don't need the D program. Delete `source/`, the dub files, `ci/patches/`, `port/`, and about 260 lines of static builds in `flake.nix`. Update README.md, ARCHITECTURE.md and AGENTS.md, and merge what is still true in these notes into ARCHITECTURE.md.
+After the user has run that script: make the Rust program the default package, and use it in the NixOS module and in CI. Once the comparisons pass, record the Rust program's output and screens for a small part of the test data, and keep them as tests, so that the tests don't need the D program. Delete `source/`, the dub files, `ci/patches/`, `port/`, and about 260 lines of static builds in `flake.nix`. Update README.md, ARCHITECTURE.md and AGENTS.md, and merge what is still true in these notes into ARCHITECTURE.md.
 
 Keep the name `btdu`, the version, and the GPL 2 (only), because the port is a derived work. Don't push, tag or publish.
 

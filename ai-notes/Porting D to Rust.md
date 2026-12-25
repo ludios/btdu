@@ -82,7 +82,7 @@ General D knowledge, not checked against this code:
 Adapted from Bun's `phase-a-port` and `phase-e-proper-port`; not tried yet.
 
 	Port source/btdu/PATH.d to Rust.
-	1. Read `ai-notes/Porting D to Rust.md`, then all of PATH.d and its unittests. Follow the decisions in `ai-notes/Data model for the Rust port.md`; if one is missing, stop and ask.
+	1. Read `ai-notes/Porting D to Rust.md`, then all of PATH.d and its unittests. Follow the decisions in `ai-notes/Data model for the Rust port.md`; if one is missing, do what the D program does, and write the question into `ai-notes/Plan for the Rust port.md`.
 	2. List the observable behavior first, including errors, ordering, ties, empty input and non-UTF-8 names. Cite D file:line for each.
 	3. Port the unittests, then the code. Observable behavior stays the same, bugs included, except for the differences that the notes accept: list bugs, don't fix them.
 	4. Forbidden: todo!(), stubs, swallowed errors, `unsafe` to satisfy the borrow checker, `clone()` that is there only to make it compile, and String for file names. If a workaround needs a paragraph to justify it, the code is wrong.
