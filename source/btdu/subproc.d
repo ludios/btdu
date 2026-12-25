@@ -762,60 +762,121 @@ unittest
 		[["other"], ["d/kept/z"], ["d/x", "d/kept/yy"]],
 		[["d"]], "d/kept",
 		["other": 1, "d/kept/z": 1, "d/kept/yy": 1]);
+	test("second deletion creates the second child of a directory",
+		[["other"], ["a", "d/x", "d/yyy"], ["d/x"]],
+		[["a"], ["d/x"]], null,
+		["other": 1, "d/yyy": 1, "\0DELETED": 1]);
 }
 
 // Random deletions give the same tree as computing it from the remaining paths
 unittest
 {
 	import std.array : array;
-	import std.random : Random, randomSample, uniform;
+	import std.math.operations : isClose;
+	import std.random : Random, uniform;
 
-	static immutable directories = ["a", "b", "a/c", "b/c", "b/c/d"];
+	auto directories = ["a", "b", "a/c", "b/c", "b/c/d"];
 	string[] files;
 	foreach (directory; directories)
 		foreach (file; ["f", "gg", "hhh"])
 			files ~= directory ~ "/" ~ file;
 
-	foreach (seed; 0 .. 300)
+	/// Returns: Whether `path` is `item` or below it. Everything is below `null`.
+	static bool contains(string item, string path)
+	{
+		return !item || path == item || path.startsWith(item ~ "/");
+	}
+
+	foreach (seed; 0 .. 600)
 	{
 		auto rng = Random(seed);
 		resetSamplingState();
 		expert = seed % 2 == 1;
 		auto root = browserRootPtr.appendName(format!"\0random %d"(seed));
 
-		string[][] groups; // the remaining paths of each group
-		foreach (_; 0 .. uniform(1, 12, rng))
+		string[][] groups; // the remaining paths of each group, which has 1 sample
+		string[] representatives; // the path which has the represented sample of each group
+		foreach (_; 0 .. uniform(1, 6, rng))
 		{
-			auto group = files.randomSample(uniform(1, 5, rng), rng).array;
-			if (groups.canFind(group))
+			string[] group;
+			foreach (file; files)
+				if (uniform(0, 3, rng) == 0)
+					group ~= file;
+			if (!group || groups.canFind(group))
 				continue;
 			groups ~= group;
 			addTestGroup(root, group);
 		}
 
+		/// Compare every node with a calculation from `groups`.
+		/// Params:
+		///   when = Describes the last change.
 		void check(string when)
 		{
-			ulong[string] expected;
+			representatives = null;
 			foreach (group; groups)
 			{
 				auto paths = group.map!(path => GlobalPath(null, subPathRoot.appendPath(path))).array;
-				expected[paths.length ? group[selectRepresentativeIndex(paths)] : "\0DELETED"]++;
+				representatives ~= paths.length ? group[selectRepresentativeIndex(paths)] : "\0DELETED";
+				assert(root.appendPath!true(subPathRoot.appendPath(representatives[$ - 1])),
+					format!"seed %d, %s: no node for %s"(seed, when, representatives[$ - 1]));
 			}
-			auto leaves = getTestLeaves(root);
-			assert(leaves == expected,
-				format!"seed %d, %s: got %s, expected %s"(seed, when, leaves, expected));
+
+			void checkNode(BrowserPath* node, string path)
+			{
+				ulong[SampleType] expected = [SampleType.represented: 0, SampleType.shared_: 0, SampleType.exclusive: 0];
+				double distributed = 0;
+				foreach (i, group; groups)
+				{
+					auto paths = group ? group : ["\0DELETED"];
+					auto here = paths.count!(p => contains(path, p));
+					expected[SampleType.represented] += contains(path, representatives[i]);
+					expected[SampleType.shared_    ] += here;
+					expected[SampleType.exclusive  ] += here == paths.length;
+					distributed += double(here) / paths.length;
+				}
+
+				void compare(T)(string what, T got, T wanted, bool ok)
+				{
+					assert(ok, format!"seed %d, %s: %s has %s %s, expected %s"(seed, when, path, got, what, wanted));
+				}
+				foreach (type, wanted; expected)
+					if (expert || type == SampleType.represented)
+					{
+						auto got = node.getSamples(type);
+						compare(format!"%s samples"(type), got, wanted, got == wanted);
+						auto duration = node.getDuration(type);
+						compare(format!"%s duration"(type), duration, wanted * 7, duration == wanted * 7);
+					}
+				if (expert)
+				{
+					auto got = node.getDistributedSamples();
+					compare("distributed samples", got, distributed, isClose(got, distributed, 1e-9, 1e-9));
+				}
+
+				for (auto child = node.firstChild; child; child = child.nextSibling)
+					checkNode(child, (path ? path ~ "/" : null) ~ child.name[].idup);
+			}
+			checkNode(root, null);
 		}
 
 		check("before deleting");
 		foreach (deletion; 0 .. 4)
 		{
-			auto item = uniform(0, 2, rng)
-				? files[uniform(0, $, rng)]
-				: directories[uniform(0, $, rng)];
+			// Comparing with a baseline adds nodes without samples
+			if (uniform(0, 3, rng) == 0)
+				root.appendPath(subPathRoot.appendPath(files[uniform(0, $, rng)])).updateStructure();
+
+			// Mostly delete representatives, because that moves samples to other files
+			auto candidates = [directories, files, representatives, representatives][uniform(0, $, rng)];
+			if (!candidates.length)
+				continue;
+			auto item = candidates[uniform(0, $, rng)];
+			if (item == "\0DELETED")
+				continue;
 			auto node = root.appendPath!true(subPathRoot.appendPath(item));
 			if (!node)
 				continue;
-			static bool contains(string item, string path) { return path == item || path.startsWith(item ~ "/"); }
 
 			// Sometimes delete using marks, with a negative mark on something in the item
 			auto excluded = files[uniform(0, $, rng)];
@@ -843,6 +904,23 @@ unittest
 	}
 	resetSamplingState();
 	expert = false;
+}
+
+// An import doesn't have the rules that chose the representative of a group,
+// so deleting another path of the group doesn't choose again
+unittest
+{
+	resetSamplingState();
+	auto root = browserRootPtr.appendName("\0keep representative");
+	pathRules = [PathRule(PathRule.Type.prefer, parsePathPattern("/fs/b", "/fs"))];
+	addTestGroup(root, ["other"]);
+	addTestGroup(root, ["a/x", "b/yy", "c/zz"]);
+	pathRules = null;
+
+	root.appendPath(subPathRoot.appendPath("c/zz"));
+	BrowserPath.remove([root.appendPath!true("c")], false);
+	assert(getTestLeaves(root) == ["other": 1UL, "b/yy": 1]);
+	resetSamplingState();
 }
 
 // Deletion works after a rule change has moved samples to another copy

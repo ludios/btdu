@@ -2770,14 +2770,20 @@ unittest
 	assert(browser.message.startsWith("Cannot start live sampling"));
 
 	auto item = browserRootPtr.appendName("btdu-test");
-	browser.deleter.prepare([Deleter.Item(item, false)]);
-	browser.popup = Browser.Popup.deleteConfirm;
-	browser.handleKey(Curses.Key('Y'));
-	assert(browser.popup == Browser.Popup.none);
-	assert(browser.deleter.getState().status == Deleter.Status.none);
-	assert(browser.message.startsWith("Cannot delete"));
+	foreach (knownFsid; [false, true])
+	{
+		fsid[0] = knownFsid;
+		browser.deleter.prepare([Deleter.Item(item, false)]);
+		browser.popup = Browser.Popup.deleteConfirm;
+		browser.handleKey(Curses.Key('Y'));
+		assert(browser.popup == Browser.Popup.none);
+		assert(browser.deleter.getState().status == Deleter.Status.none);
+		assert(browser.message.startsWith("Cannot delete: "));
+		assert(browser.message.canFind("which filesystem") == !knownFsid);
+	}
 	imported = false;
 	fsPath = null;
+	fsid = typeof(fsid).init;
 
 	resetSamplingState();
 }
