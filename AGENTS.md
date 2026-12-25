@@ -141,19 +141,7 @@ AskUserQuestion: if not requesting permission or what the user saw or did, try t
 
 # This fork
 
-This repository is the user's fork of upstream btdu (github.com/CyberShadow/btdu; the remote `origin`), a sampling disk usage profiler for btrfs, written in D. The fork's work is on `prime`: upstream's `master` plus the fork's own commits, which `git log --oneline origin/master..prime` lists. The remote `gh` is the fork on GitHub (github.com/ludios/btdu); push to it only when the user asks.
-
-There is no Rust code here yet (as of 2026-12): the Rust rules in "Code conventions" are for when there is. In the D code, follow the style of the code around each change (tabs, `camelCase` names, an opening brace on its own line).
-
-The fork shows sizes in metric units: in `source/btdu/common.d`, `humanSize` divides by 1000 and writes `KB`, `MB`, and so on, and `parseSize` reads `K` and `KB` as 1000 bytes but `KiB` as 1024. Upstream uses powers of 1024 for all of these. So after a rebase, check whether upstream's new code, tests and documentation expect upstream's units.
-
-The user's machines get btdu from the user's nixpkgs fork in `~/code/system/nixpkgs`. Its `pkgs/by-name/bt/btdu/package.nix` fetches one commit of github.com/ludios/btdu (by `rev` and `hash`), so a new commit on `prime` changes nothing on the user's machines until it is pushed to `gh` and that `package.nix` names it. The `dub-lock.json` next to that `package.nix` must be a copy of the one here at that commit.
-
-To move `prime` to a newer upstream commit, `git fetch origin`, rebase `prime` onto `origin/master` (the rules in "Using git safely" apply), run the checks in "Before committing", then tag the result, as was done for the earlier series of the fork's commits:
-
-	tagmyrebase --tag-upstream "U-{YMDN}" --tag-head "bien-{YMDN}" --branch-head bien
-
-That adds a tag `U-<date>.<n>` on the upstream commit and a tag `bien-<date>.<n>` on the rebased `prime`, and points the branch `bien` at the rebased `prime`.
+This repository is the user's fork of upstream btdu (github.com/CyberShadow/btdu; the remote `origin`), a sampling disk usage profiler for btrfs, written in D. The fork's work is on `prime`; the D is being ported to Rust.
 
 # Project map
 
