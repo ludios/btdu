@@ -74,7 +74,7 @@ def compare_more():
         cleanup_btrfs()
         print(f"mkfs.btrfs {options}...")
         machine.succeed(f"mkfs.btrfs -f {options}")
-        machine.succeed("mount /dev/vdb /mnt/btrfs")
+        machine.succeed("mount --mkdir /dev/vdb /mnt/btrfs")
         create_test_files()
         create_subvolumes_and_snapshots()
         machine.succeed("btrfs subvolume create /mnt/btrfs/snapshot1/nested",
