@@ -23,8 +23,8 @@ use crate::wand::{Grid, Style, Wand};
 
 /// Switches to a second screen without history, and hides the cursor.
 const ENTER: &str = "\x1b[?1049h\x1b[?25l";
-/// Undoes [`ENTER`].
-const LEAVE: &str = "\x1b[0m\x1b[?25h\x1b[?1049l";
+/// Undoes [`ENTER`]. Clears the screen first, because Linux's own terminal may have only one.
+const LEAVE: &str = "\x1b[0m\x1b[H\x1b[2J\x1b[?25h\x1b[?1049l";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
@@ -241,7 +241,9 @@ impl Terminal<'_> {
             get_window_size(self.output.as_raw_fd(), size.as_mut_ptr())?;
             size.assume_init()
         };
-        Ok((i32::from(size.ws_col).max(1), i32::from(size.ws_row).max(1)))
+        // A serial line doesn't know the size
+        let or = |size, default| if size > 0 { i32::from(size) } else { default };
+        Ok((or(size.ws_col, 80), or(size.ws_row, 24)))
     }
 
     /// Shows what `draw` draws, on an empty grid that is as large as the terminal.
@@ -287,7 +289,8 @@ impl Terminal<'_> {
                 self.unread.drain(..usize::from(is_escape));
                 return Ok(is_escape.then_some(Key::Escape));
             }
-            let mut buffer = [0; 1024];
+            // Leave the keys after this one where a program finds them that is started now
+            let mut buffer = [0; 1];
             let length = self.input.read(&mut buffer)?;
             if length == 0 {
                 return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the terminal is gone"));
