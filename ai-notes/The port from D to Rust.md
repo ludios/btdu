@@ -78,11 +78,12 @@ Files and options:
 - Sizes and durations in options are plain decimal numbers (D also takes hexadecimal ones, `inf`, exponents, and negative parts of a duration). A size is rounded to whole bytes, a duration to nanoseconds.
 - Switches don't take a value (`--headless=false`), long options need their hyphens, `--max-samples=0` and an empty path are errors.
 - An export in the `human` format without samples makes an empty file.
+- The text output shows `?` for control characters in names. D prints them, so that a name can change the title or the colors of the terminal.
 - `--help` is written to standard output. If nobody reads the output to the end, as with `| head`, that isn't an error.
 
 Sampling:
 
-- The same seeds give the same positions, except for a few extreme ones that D computes with 80-bit numbers. The same is true for the last digit of a size exactly halfway between two printed values.
+- The same seeds give the same positions. A few of them are in another sector of the disk map, because D computes the sector with 80-bit numbers. For the same reason, the last digit of a size exactly halfway between two printed values can differ.
 - By default, there are as many workers as CPUs that btdu may use, and not as the computer has.
 - With `--compare`, the baseline is loaded before sampling starts, and the warnings (another filesystem, another kind of space) come for live sampling too.
 - D's workers get a signal after a deletion, and number their samples so that btdu can drop those from before it. Here, they get a byte on standard input, and answer it. Replacing them by new ones was wrong: those choose places from the chunks that are left, so samples from before and after a deletion stood for different sizes.
@@ -94,7 +95,7 @@ Deleting:
 - What can't be deleted safely is refused when the user presses `d` or `D`, instead of after the question. The question shows directories with a slash at the end, and Shift+Y only counts if the whole question is on the screen.
 - If a subvolume contains other subvolumes, the error says that they must be deleted first.
 - A snapshot has an empty directory where the original has a nested subvolume. It is removed like any other directory. D asks about it as if it were a subvolume, and then fails.
-- "This will free ~…" is left out while btdu doesn't have samples to compute it from.
+- With `--expert`, if btdu doesn't have samples of what the deletion would free, the question says that instead of "This will free ~…".
 - A file that something else deletes in the meantime counts as deleted, and doesn't stop the deletion.
 - `--exit-on-limit` waits until the deletion has ended.
 - Deleting from an import needs the UUID of the filesystem in it.
@@ -112,20 +113,25 @@ Interface:
 
 ## Problems that stay
 
-- **More than 64 KiB of owners of one place:** the rest is ignored, as in D. That is thousands of files that share one extent, and those that are found are enough to show where the space is.
+- **More than 64 KiB of owners of one place:** the rest is ignored, as in D. That is thousands of files that share one extent, and those that are found are enough to show where the space is. The kernel would allow 16 MiB, but btdu looks up the paths of each owner, which would make such samples very slow.
 - **Each worker reads the chunks itself.** If btrfs adds a chunk in between, the workers divide slightly different spaces. The window is some milliseconds at the start.
-- **The space to sample stays the same after a deletion**, also if btrfs frees chunks. Samples there become `<UNUSED>` until the user restarts. Reading the chunks again would mix samples that stand for different sizes.
+- **The space to sample stays the same after a deletion**, also if btrfs frees chunks. Samples there become `<UNUSED>` until the user restarts, or belong to the files that btrfs puts there next. Reading the chunks again would mix samples that stand for different sizes.
 - **Samples that a worker takes during a deletion** can become errors, because the files go away under it.
 - **After deleting from an import**, two groups can have the same paths, and "Latest offsets" of a directory can lack some. The sizes are right.
 - **`wl-copy`, or an export to a FIFO or a network filesystem, can hang btdu.** Ctrl+\ ends btdu during an export, and `wl-copy` can be killed. A timeout would need another thread for something that hardly happens.
 - **`--auto-mount` mounts the filesystem so that it can be written to**, at a path that others can know. Deleting needs the first, and only btdu's own mount namespace has the mount.
+- **Shift+R in an import only keeps the samples if the check before the question fails.** If the filesystem goes away while btdu asks, or a worker can't start, btdu ends with an error. The import is still in its file.
+- **The exclusive size of the marked items in the status bar** is that of the items as marked, so it leaves out what the same files have under other profiles. "This will free ~…" counts all profiles.
+- **`--physical` doesn't know about raid-stripe-trees**, an experimental feature of btrfs that puts stripes at other places.
 - **Names that differ only in control characters or in bytes that aren't UTF-8 look the same**, also in the question before a deletion.
 - **U+17D8 is 3 columns wide in `unicode-width` and 1 in most terminals.**
 - If btdu runs out of memory, it doesn't restore the terminal. Only a limit for the process or strict overcommit can cause that.
 
 ## Measurements
 
-An export of `/` on aclank (1.44 million samples, 13.6 MB), D and Rust, with the same output. D is slow because it looks at all items of a directory for each file that it adds. The Rust program has a hash index.
+These are of commits up to f1ffa745598c. The later ones changed how samples are taken only a little, and a run on aclank with 8 workers was as fast as before.
+
+An export of `/` on aclank (1.44 million samples, 13.6 MB), D and Rust, with the same output, apart from the order of items that sort as equal. D is slow because it looks at all items of a directory for each file that it adds. The Rust program has a hash index.
 
 | Output | D | Rust |
 |---|---|---|
