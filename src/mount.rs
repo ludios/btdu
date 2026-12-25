@@ -75,13 +75,10 @@ fn find_mount<'a>(mounts: &'a [Mount], file: &File) -> Option<&'a Mount> {
 
 /// Writes a command so that a shell understands it.
 fn print_command(arguments: &[&OsStr]) -> String {
-    let print = |argument: &&OsStr| {
-        let text = argument.to_string_lossy();
-        if text.chars().all(|c| c.is_ascii_alphanumeric() || "-_/.=:@%".contains(c)) {
-            text.into_owned()
-        } else {
-            format!("'{}'", text.replace('\'', r"'\''"))
-        }
+    let print = |argument: &&OsStr| match argument.to_str() {
+        Some(text) if text.chars().all(|c| c.is_ascii_alphanumeric() || "-_/.=:@%".contains(c)) => text.to_string(),
+        Some(text) if !text.contains(char::is_control) => format!("'{}'", text.replace('\'', r"'\''")),
+        _ => format!("$'{}'", argument.as_bytes().escape_ascii()),
     };
     arguments.iter().map(print).collect::<Vec<_>>().join(" ")
 }
@@ -364,6 +361,8 @@ mod tests {
         let print = |arguments: &[&str]| print_command(&arguments.iter().map(OsStr::new).collect::<Vec<_>>());
         assert_eq!(print(&["mount", "-o", "subvol=/", "/dev/a:b@c%d"]), "mount -o subvol=/ /dev/a:b@c%d");
         assert_eq!(print(&["btdu", "it's a $file"]), r"btdu 'it'\''s a $file'");
+        assert_eq!(print(&["btdu", "it's\n"]), r"btdu $'it\'s\n'");
+        assert_eq!(print_command(&[OsStr::from_bytes(b"/mnt/\xe4 1\\")]), r"$'/mnt/\xe4 1\\'");
     }
 
     #[test]
