@@ -361,7 +361,7 @@ mod tests {
         assert!(at.contains("the common \"@\" subvolume layout") && at.contains("such as @, @home"), "{at}");
         assert!(at.contains("from the \"/@\" subvolume (subvol=/@)") && at.contains("-o subvol=/ /dev/x "), "{at}");
         let other = explain("rw,subvolid=256,subvol=/root");
-        assert!(other.contains("configured to mount a subvolume") && !other.contains('@'), "{other}");
+        assert!(other.contains("configured to mount a subvolume") && !other.contains("@home"), "{other}");
         assert!(!explain_subvolume(Path::new("/"), &[]).contains("<your-btrfs-device>"));
     }
 

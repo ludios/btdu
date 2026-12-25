@@ -207,9 +207,9 @@ impl Browser {
         let mut x = wand.width();
         let live = data.live.as_ref();
         for (is_shown, text) in [
-            (live.is_none(),                             " [IMPORT] "),
+            (live.is_none(),                                " [IMPORT] "),
             (live.is_some_and(|live| live.is_paused),       " [PAUSED] "),
-            (data.baseline.is_some(),                    " [COMPARE] "),
+            (data.baseline.is_some(),                       " [COMPARE] "),
             (live.is_some_and(|live| live.is_auto_mounted), " [AUTO-MOUNT] "),
         ] {
             if is_shown {
