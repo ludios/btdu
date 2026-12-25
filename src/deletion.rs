@@ -17,7 +17,7 @@ use nix::fcntl::{AtFlags, OFlag, OpenHow, ResolveFlag, openat2};
 use nix::sys::stat::{Mode, SFlag, fstat, fstatat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 
-use crate::btrfs::{ROOT_DIRECTORY, delete_subvolume};
+use crate::btrfs::{ROOT_DIRECTORY, delete_subvolume, is_btrfs};
 use crate::path_set::PathSet;
 
 #[cfg(test)]
@@ -205,7 +205,9 @@ impl Deleter {
         let mut flag = UnlinkatFlags::NoRemoveDir;
         if is_directory {
             let directory = open_directory(parent, name.to_bytes()).map_err(explain)?;
-            let is_subvolume = fstat(&directory).map_err(explain)?.st_ino == ROOT_DIRECTORY;
+            // Other filesystems, which only tests use, can have any file with that number
+            let is_subvolume = fstat(&directory).map_err(explain)?.st_ino == ROOT_DIRECTORY
+                && is_btrfs(&directory).map_err(explain)?;
             if is_subvolume && exceptions.is_none() {
                 self.ask()?;
                 delete_subvolume(parent, name).map_err(|error| match error {
@@ -269,8 +271,15 @@ impl Deleter {
             exceptions.insert(path[target.path.len()..].iter().map(Vec::as_slice));
         }
         let exceptions = (!target.exceptions.is_empty()).then_some(&exceptions);
-        let deleted = target.path.iter().fold(deleted, |part, name| part.part_mut(name));
-        self.delete(&parent, &name, exceptions, deleted)
+        let mut part = deleted;
+        for name in &target.path {
+            if part.is_all() {
+                // Something else has deleted a directory around it, and made a new one
+                return Ok(());
+            }
+            part = part.part_mut(name);
+        }
+        self.delete(&parent, &name, exceptions, part)
     }
 }
 
