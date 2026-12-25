@@ -254,12 +254,11 @@ fn mount_top_level(device: &OsStr) -> Result<PathBuf, String> {
     mount(none, "/", none, MsFlags::MS_REC | MsFlags::MS_PRIVATE, none)
         .map_err(|error| format!("Can't separate the mounts from those of other processes: {error}"))?;
 
-    // Other btdu processes can mount something else at the same place
+    // Other btdu processes can mount something else at the same place. This is never removed, because
+    // that would also remove what they have mounted
     let directory = env::temp_dir().join("btdu-auto-mount");
     fs::create_dir_all(&directory).map_err(|error| format!("Can't create '{}': {error}", directory.display()))?;
     mount(Some(device), &directory, Some("btrfs"), MsFlags::empty(), Some("subvol=/")).map_err(|error| {
-        // It is only removed if nobody else uses it
-        let _ = fs::remove_dir(&directory);
         let device = device.display();
         match error {
             Errno::EPERM  => format!("Cannot mount {device}: permission denied."),
