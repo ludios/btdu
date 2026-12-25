@@ -16,12 +16,16 @@ The user decided on 2026-12-25 to leave the first four in the D code and to fix 
 These are also still in the D code:
 
 - **A deletion that fails or is stopped partway changes nothing in the tree**, although some files are gone (`browser.d:414` handles only success). Return what was deleted along with the error.
+- **A deletion can reach files that the user didn't mean** (from reading):
+	- The path of the item is looked up again from `/`, so a symlink that replaced one of its parent directories is followed, and so is a filesystem that is mounted below the sampled one.
+	- An imported name can be `..` or contain `/`.
+	- If a directory is marked under two profiles, and a file in it is excluded under only one of them, the walk for the other profile deletes the file.
+	- If a directory has replaced a file since the scan, btdu asks as for a file, and deletes the directory with everything in it.
 - **Marks from a JSON import are mostly invisible**, which can delete excluded files (from reading): `fromJSON` sets the marks, but not `childrenHaveMark` on the directories above, so `enumerateMarks` doesn't reach them. M and D then say "No marks". After the user marks something else, D can find a marked subvolume, but the check at `deletion.d:177` doesn't find an excluded file inside it, so btdu deletes the whole subvolume after its usual question.
 - **Only the selected node is evicted.** A file with extents in several places (such as `<SINGLE>` and `<RAID1>`) has a node under each, and the others keep their samples.
 - **Deleting from a JSON import leaves the totals of the parent directories as they were**, because such an import has no groups to evict from.
 - **P and I on a JSON import erase its numbers and leave the popup open**: `startRebuild` resets the tree, but there are no groups to rebuild it from, so the main loop never sees a rebuild finish (a reviewer ran it).
 - **Workers can fall behind the generation counter for good.** Each deletion sends SIGUSR1, and signals that arrive while a worker is stopped collapse into one. After two deletions while paused, every later sample from that worker is discarded. Send the generation itself instead of counting signals.
-- **Deleting twice can make a directory's total too small** (ran at 913c80ebb553), because eviction can link a group again at the head of a node's list. When that group is edited later, `getNext` returns null for it, so a total copied from the children at that moment misses the node's other groups. In a unittest without `--expert`: add the groups `other`, `a d/x d/yyy` and `d/x`, delete `a`, then `d/x`. `d` then has 0 samples, and its child `d/yyy` has 1.
 - **With `--expert`, each rebuild adds the marked exclusive samples again**: `startRebuild` resets `markTotalSamples`, but not the exclusive total in `marked` (a reviewer ran it). Changing a mark resets both, so the first rebuild after that is still correct.
 - **After a restart, a deleted node still points to its freed groups**, because the reset walks the tree from the root. The UI can still be showing that node.
 - **Merging groups doesn't correct `numSingleSampleGroups`**, so the coverage estimate comes out too low.
@@ -56,6 +60,7 @@ These are also still in the D code:
 ## Deletion thread (`ui/deletion.d`)
 
 - **It reads the tree while the main thread adds samples to it** (`main.d:293` pauses only for `paused` and rebuilds). Rust won't allow that. Marks can't change while the popup is open, so copy the excluded paths before starting the thread, and give it only that copy.
+- Each deleted subvolume leaves a file descriptor open (`deletion.d:185`), and an export of a relative path (`btdu ./mnt`) fails an assertion (`:124`).
 - `state.stopping` and `state.status` cross threads without consistent locking. Use an atomic and channels, including for the subvolume confirmation.
 - **`std::fs::remove_dir_all` can't replace it**: that would ignore exclusions, and would empty nested subvolumes (inode 2 or 256) without asking. `std::fs::read_dir` can't open a directory relative to a file descriptor, so use `rustix` or `nix`, and add `O_NOFOLLOW`, which ae leaves out.
 
