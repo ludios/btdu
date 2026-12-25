@@ -576,12 +576,12 @@ def test_binary_round_trip_accuracy():
     setup_btrfs_basic()
     create_test_files()
 
-    # Export to JSON first
-    run_btdu("--expert --headless --export=/tmp/original.json --max-samples=5000 /mnt/btrfs", timeout=120)
+    # Export to JSON first. One worker always takes the same samples
+    run_btdu("--expert --headless --export=/tmp/original.json -j1 --max-samples=5000 /mnt/btrfs", timeout=120)
     original_data = verify_json_export("/tmp/original.json")
 
     # Export same data to binary
-    run_btdu("--expert --headless --export=/tmp/round_trip.bin --export-format=binary --max-samples=5000 /mnt/btrfs", timeout=120)
+    run_btdu("--expert --headless --export=/tmp/round_trip.bin --export-format=binary -j1 --max-samples=5000 /mnt/btrfs", timeout=120)
 
     # Import binary and export to JSON (use --expert to match original)
     machine.succeed("timeout 10 btdu --import --expert --headless --export=/tmp/round_trip.json /tmp/round_trip.bin")
