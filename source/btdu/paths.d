@@ -1380,8 +1380,11 @@ struct BrowserPath
 		foreach (item; items)
 		{
 			assert(item.parent, "Cannot remove root node");
-			if (!item.deleting) // not already deleted
-				item.markForDeletion(obeyMarks, nodes);
+			if (item.deleting)
+				continue; // already deleted
+			item.markForDeletion(obeyMarks, nodes);
+			for (auto p = item.parent; p && !p.partlyDeleted; p = p.parent)
+				p.partlyDeleted = true;
 		}
 
 		// Rebalance the hierarchy's statistics by updating and moving sample data as needed.
@@ -1419,6 +1422,8 @@ struct BrowserPath
 				deleting = false;
 		if (deleting)
 			nodes ~= &this;
+		else
+			partlyDeleted = true;
 		return deleting;
 	}
 
@@ -1430,32 +1435,34 @@ struct BrowserPath
 		*pp = this.nextSibling;
 	}
 
-	/// Find the node for `path` or, if there isn't one, for its closest parent which has one.
+	/// Find the node which tells whether `path` was deleted: the node for `path` or its
+	/// closest parent which has one. Stops early at a node which isn't `partlyDeleted`,
+	/// because the answer is the same for everything below it, and directories can be wide.
 	/// Params:
 	///   path = A path relative to this node.
-	BrowserPath* findNearest(in GlobalPath* path)
+	BrowserPath* findDeletionNode(in GlobalPath* path)
 	{
 		auto node = &this;
-		bool found = true;
 
-		void walkSubPath(in SubPath* path)
+		// Returns: Whether to continue below `node`.
+		bool walkSubPath(in SubPath* path)
 		{
 			if (!path.parent) // root
-				return;
-			walkSubPath(path.parent);
-			if (!found)
-				return;
-			if (auto child = path.name[] in *node)
-				node = child;
-			else
-				found = false;
+				return true;
+			if (!walkSubPath(path.parent) || !node.partlyDeleted)
+				return false;
+			auto child = path.name[] in *node;
+			if (!child)
+				return false;
+			node = child;
+			return true;
 		}
 
-		void walkGlobalPath(in GlobalPath* path)
+		bool walkGlobalPath(in GlobalPath* path)
 		{
-			if (path.parent)
-				walkGlobalPath(path.parent);
-			walkSubPath(path.subPath);
+			if (path.parent && !walkGlobalPath(path.parent))
+				return false;
+			return walkSubPath(path.subPath);
 		}
 
 		walkGlobalPath(path);
@@ -1509,8 +1516,9 @@ struct BrowserPath
 
 	mixin(bitfields!(
 		Mark , q{mark}            , 2,
-		ubyte, null               , 5,
+		ubyte, null               , 4,
 		bool , q{childrenHaveMark}, 1,
+		bool , q{partlyDeleted}   , 1, // Something below this node was deleted, but not the node
 	));
 
 	/// Returns the mark as it is inherited from the parent, if any.

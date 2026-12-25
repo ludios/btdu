@@ -572,7 +572,7 @@ void evictDeletedPaths(bool obeyMarks)
 		auto node = group.pathData[i].path;
 		// Undiscovered files were deleted along with the directory they are in.
 		if (!node)
-			node = group.root.findNearest(&group.paths[i]);
+			node = group.root.findDeletionNode(&group.paths[i]);
 		return node.deleted || (obeyMarks && node.getEffectiveMark());
 	}
 
