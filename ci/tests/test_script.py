@@ -64,8 +64,8 @@ def enable_compression():
 
 def create_compressible_data():
     """Create data that compresses well."""
-    # Reduced from 50MB to 1MB (compressible data from /dev/zero)
-    machine.succeed("dd if=/dev/zero of=/mnt/btrfs/compressible.dat bs=1M count=1")
+    # Compressed, this has only 1/32 of the size, which must still be enough to get samples
+    machine.succeed("dd if=/dev/zero of=/mnt/btrfs/compressible.dat bs=1M count=50")
     machine.succeed("sync")
 
 
