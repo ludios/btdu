@@ -8,28 +8,43 @@
  +1.917 GB   │   │   │   │   ├── b
  +383.5 MB   │   │   │   │   └── nl
 x
- +767.0 MB   │   │   │   └── 😀.txt
+ -3.342 GB   │   │   │   ├── quo"te
+ -3.342 GB   │   │   │   │   └── a
+ +767.0 MB   │   │   │   ├── 😀.txt
+ -668.3 MB   │   │   │   └── 10
+ -668.3 MB   │   │   │       └── node_modules
  -13.96 GB   │   │   ├── lib
  -10.11 GB   │   │   │   ├── big.iso
  -10.11 GB   │   │   │   │   └── tab	here
  -10.11 GB   │   │   │   │       └── ~
+ -4.233 GB   │   │   │   ├── README.md
+ -4.233 GB   │   │   │   │   └── esc[31m
  +383.5 MB   │   │   │   └── node_modules
  -11.51 GB   │   │   ├── README.md
+ -10.25 GB   │   │   │   ├── a-b
  -1.844 GB   │   │   │   ├── README.md
- -953.1 MB   │   │   │   │   └── ~
- +160.7 MB   │   │   │   │       └── 日本語
- +160.7 MB   │   │   │   │           └── 10
+ -953.1 MB   │   │   │   │   ├── ~
+ -891.1 MB   │   │   │   │   │   ├── zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+ -891.1 MB   │   │   │   │   │   │   └── node_modules
+ +160.7 MB   │   │   │   │   │   └── 日本語
+ +160.7 MB   │   │   │   │   │       └── 10
+ -668.3 MB   │   │   │   │   └── 😀.txt
  +1.150 GB   │   │   │   ├── é
  +1.150 GB   │   │   │   │   └── .git
+ -1.114 GB   │   │   │   ├── big.iso
  +544.2 MB   │   │   │   └── src
  +767.0 MB   │   │   │       └── 1
  -11.39 GB   │   │   ├── � subvolume 1
  -10.98 GB   │   │   │   ├── _
  -10.98 GB   │   │   │   │   └── src
  -792.4 MB   │   │   │   ├── src
- +767.0 MB   │   │   │   │   └── nl
+ +767.0 MB   │   │   │   │   ├── nl
 x
- +767.0 MB   │   │   │   │       └── a b
+ +767.0 MB   │   │   │   │   │   └── a b
+ -668.3 MB   │   │   │   │   ├── _
+ -668.3 MB   │   │   │   │   │   └── back\slash
+ -668.3 MB   │   │   │   │   │       └── ~
+ -668.3 MB   │   │   │   │   └── yyyyyyyyyyyyyyyyyyyyyyyy
  +383.5 MB   │   │   │   └── a-very-long-directory-name-that-does-not-fit
  +383.5 MB   │   │   │       └── 2
  +7.137 GB   │   │   ├── .git subvolume 0
@@ -57,6 +72,9 @@ x
  +383.5 MB   │   │   │           └── b
  -62.06 MB   │   │   └── <TREE_300>
  -62.06 MB   │   │       └── a
+ -445.5 MB   │   │           ├── 日本語
+ -445.5 MB   │   │           │   └── 日本語
  +383.5 MB   │   │           └── back\slash
  +927.7 MB   │   └── <METADATA>
+ -2.005 GB   ├── <SLACK>
  -953.1 MB   └── <UNALLOCATED>

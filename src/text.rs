@@ -63,23 +63,26 @@ fn represented(totals: &Totals) -> f64 {
     totals.get(SampleType::Represented).samples as f64
 }
 
+/// Whether an item with these totals has at least 1% of all samples, and at least one.
+fn is_large<D>(data: &Dataset<D>, totals: &Totals) -> bool {
+    totals.get(SampleType::Represented).samples >= (data.total_samples() / 100).max(1)
+}
+
 /// Writes a tree of the largest items: those that have at least 1% of all samples.
 ///
 /// If there is a baseline, it shows by how much each of them grew or shrank instead of its size.
+/// Then it includes those that were large in the baseline.
 pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
     struct Tree<'a, W> {
         data: &'a Datasets,
         out:  &'a mut W,
-        /// How many samples an item must have to be shown.
-        threshold: u64,
     }
 
     impl<W: Write> Tree<'_, W> {
         /// Writes the line of an item. `branch` is the part of the tree before its `label`.
         fn write_item(&mut self, item: Item, branch: &str, label: &[u8]) -> io::Result<()> {
             let main = &self.data.main;
-            let node = item.main().expect("items without samples aren't shown");
-            let totals = main.totals(node);
+            let totals = self.data.totals(item);
             let size = |kind| main.size(totals.get(kind).samples as f64);
             if self.data.baseline.is_some() {
                 let change = self.data.size_change(item, represented);
@@ -109,15 +112,14 @@ pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
         fn write_children(&mut self, directory: Item, indent: &str) -> io::Result<()> {
             let mut children = Vec::new();
             for item in self.data.list(directory) {
-                let Some(node) = item.main() else {
-                    continue;
-                };
-                let samples = self.data.main.totals(node).get(SampleType::Represented).samples;
-                let mut order = samples as f64;
-                if self.data.baseline.is_some() {
+                let totals = self.data.totals(item);
+                let mut order = represented(&totals);
+                let mut is_shown = is_large(&self.data.main, &totals);
+                if let Some(baseline) = &self.data.baseline {
                     order = self.data.size_change(item, represented).abs();
+                    is_shown |= item.baseline().is_some_and(|node| is_large(baseline, &baseline.totals(node)));
                 }
-                if samples >= self.threshold {
+                if is_shown {
                     children.push((order, item));
                 }
             }
@@ -136,8 +138,7 @@ pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
         }
     }
 
-    let total_samples = data.main.total_samples();
-    if total_samples == 0 {
+    if data.main.total_samples() == 0 {
         return Ok(());
     }
     if data.baseline.is_some() {
@@ -145,7 +146,7 @@ pub fn write_tree(data: &Datasets, out: &mut impl Write) -> io::Result<()> {
     } else if data.main.expert {
         writeln!(out, " Represented  Distributed   Exclusive     Shared     Path")?;
     }
-    let mut tree = Tree { data, out, threshold: (total_samples / 100).max(1) };
+    let mut tree = Tree { data, out };
     tree.write_item(data.root(), "", &data.main.fs_path)?;
     tree.write_children(data.root(), "")
 }
@@ -205,16 +206,27 @@ mod tests {
 "[1..]);
     }
 
-    /// Items that are only in the baseline aren't shown, and don't affect the branches.
     #[test]
     fn changes_are_shown_if_there_is_a_baseline() {
         let main = dataset(&["a", "b", "b", "b"]);
-        let baseline = dataset(&["a", "a", "a", "b", "c", "c"]);
+        let baseline = dataset(&["a", "a", "a", "b", "gone/c", "gone/c", "gone/c"]);
         assert_eq!(tree(main, Some(baseline)), "
      Delta     Path
- -2.000 KB   /mnt
+ -3.000 KB   /mnt
+ -3.000 KB   ├── gone
+ -3.000 KB   │   └── c
  -2.000 KB   ├── a
  +2.000 KB   └── b
+"[1..]);
+        // What is small now is shown if it was large
+        let mut files = vec!["a"; 299];
+        files.push("b");
+        files.push("c");
+        assert_eq!(tree(dataset(&files), Some(dataset(&["a", "b"]))), "
+     Delta     Path
+ +299.0 KB   /mnt
+ +298.0 KB   ├── a
+   +0.0   B   └── b
 "[1..]);
     }
 
