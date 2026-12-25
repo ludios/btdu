@@ -2,8 +2,6 @@
 # Manual testing script for btdu
 # Creates an isolated btrfs filesystem with various test scenarios
 
-set -euo pipefail
-
 # Colors for output
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
@@ -14,13 +12,15 @@ set -eEuo pipefail
 if [[ ! -v BTDU_IN_UNSHARE ]] ; then
 
     echo -e "${BLUE}Building btdu...${NC}"
-    cargo build
+    script=$(realpath "$0")
+    cd "$(dirname "$script")/../.."
+    cargo build --target-dir target
 
     echo -e "${BLUE}Entering mount namespace...${NC}"
 
     # Use unshare to create a private mount namespace
     # This allows us to create mounts that will be automatically cleaned up when btdu exits
-    sudo env BTDU_IN_UNSHARE=1 unshare --mount "$0" "$@"
+    exec sudo env BTDU_IN_UNSHARE=1 unshare --mount "$script" "$@"
 fi
 
 echo -e "${BLUE}Creating isolated filesystem environment...${NC}"
@@ -32,24 +32,13 @@ mount -t tmpfs -o size=2G tmpfs /tmp/btdu-test
 echo "Creating 1.5GB filesystem image..."
 dd if=/dev/zero of=/tmp/btdu-test/fs.img bs=1M count=1536 status=progress
 
-echo "Setting up loopback device..."
-LOOP_DEV=$(losetup -f --show /tmp/btdu-test/fs.img)
-
-# Ensure cleanup on script exit
-cleanup() {
-    echo "Cleaning up..."
-    sync || true
-    umount /mnt/btdu-test 2>/dev/null || true
-    losetup -d "$LOOP_DEV" 2>/dev/null || true
-}
-trap cleanup EXIT
-
 echo "Formatting as btrfs..."
-mkfs.btrfs -f "$LOOP_DEV" >/dev/null
+mkfs.btrfs -f /tmp/btdu-test/fs.img >/dev/null
 
 echo "Mounting filesystem..."
 mkdir -p /mnt/btdu-test
-mount "$LOOP_DEV" /mnt/btdu-test
+# The kernel removes the loop device when the namespace ends, because `mount` made it
+mount -o loop /tmp/btdu-test/fs.img /mnt/btdu-test
 
 echo "Creating test files and scenarios..."
 
@@ -156,7 +145,6 @@ sync -f /mnt/btdu-test
 
 echo -e "\n${GREEN}Test filesystem ready!${NC}"
 echo "Location: /mnt/btdu-test"
-echo "Device: $LOOP_DEV"
 echo ""
 echo "Test scenarios created:"
 echo "  • Basic files in various directories"
@@ -177,6 +165,5 @@ echo ""
 echo -e "${BLUE}Starting btdu...${NC}"
 echo ""
 
-# Execute btdu with sudo, passing through all script arguments
-# Using exec ensures the namespace dies when btdu exits, cleaning up everything
+# The namespace ends when btdu does, and then everything that is mounted in it is gone
 exec target/debug/btdu "$@" /mnt/btdu-test
