@@ -67,13 +67,13 @@ If a decision is missing, choose what the D program does, and add the question t
 
 - There is no import of JSON. A file that isn't a `.btdu` file gives an error that says so.
 - The differences that the data model note lists: rows for items that only the baseline has, and exports without unused names.
-- The order of `seenAs`, and of the paths in a group.
+- The order of `seenAs`, and of the paths in a group. If two different paths print the same, `seenAs` has the sum of their counts.
 - The last digit of a size that is exactly halfway between two printed values, and the sector (`sampleIndexToSector`) of a few extreme positions, both caused by 80-bit `real`. The positions themselves must be the same.
 - The order of rows with equal sizes in the text output, where D's sort is unstable. Break ties by name.
 - With `--compare`, the text output draws `└──` before the last row of a directory. D counts items that only the baseline has, but doesn't print them.
 - The warning about physical space compares the two files. D warns whenever the baseline has physical samples.
 - The wording of errors about files. A damaged `.btdu` file, or one with a name that no file can have, is always an error, and never uses much memory; D can crash, or allocate as much as a wrong number says.
-- An export to a file in the `human` or `du` format makes an empty file if there are no samples.
+- An export to a file in the `human` format makes an empty file if there are no samples, as `du` does in both programs.
 - `.btdu` exports keep the ids of subvolumes that contain one with a lower id. D writes -1 for them.
 - The layout of `--help` and of the man page, and the wording of errors about wrong options. The options themselves and their descriptions stay. All of them are checked before anything else happens: D notices a wrong `--min-resolution` only when it knows the size of the filesystem, and an unknown extension after `--export` only at the end.
 - Sizes and durations in options are plain decimal numbers (D also takes hexadecimal ones, `inf`, exponents, and negative parts of a duration). A size is rounded to whole bytes, and an error if it is 2^64 or more. A duration is rounded to nanoseconds, where D rounds each part down to 100 ns.
@@ -85,6 +85,27 @@ If a decision is missing, choose what the D program does, and add the question t
 	- A deletion takes the deleted paths out of the tree under every profile, not only under the selected one.
 - Deletion is stricter: see step 8.
 
+The interface differs in more details. `port/reference.patch` makes the D program do these the Rust way, so that the comparisons in `port/` don't need exceptions:
+
+- The selection stays while the help or the details are shown.
+- The full path of the root doesn't end with a slash.
+- With `--compare`: an item with children in either file is a directory (the `/` before it, the order with directories first, and the hint about `[i]`). Items that only the baseline has can't be marked, show "(no samples)" as their new size, and aren't in the `json` and `du` exports. The distributed metric can be chosen. The lookup of items in the baseline is right after a rebuild. Changes of sizes are rounded to whole bytes, so that a rounding error doesn't show as many percent.
+- `*` forgets the samples of marked files only if a mark changed, and computing the tree again forgets them too (D adds them twice).
+- Paths that aren't UTF-8 are shown in "Shares data with", and the character after a wrong byte isn't lost.
+- The rules that P and I make escape the characters that patterns use, and work for names that aren't UTF-8, and for the root. The letter of a rule is only shown for paths of files.
+- The width of the list of offsets, and the summary of the marks, don't depend on what was shown before.
+- An error's number and message are shown for all known names, instead of only those that happened since btdu started.
+- `-%` instead of `-nan%`, `inf%` and so on.
+- Items that sort as equal keep their order.
+- "Export failed." is printed on the normal screen too, and a cancelled prompt ends its line.
+- Sizes and bars are computed with 64 instead of 80 bits. (Durations aren't in the patch: of 166,000 screens, one had 715.1ms instead of 715.2ms.)
+
+Not in the patch:
+
+- A control character at the start or the end of a typed file name is left out.
+- Ctrl+C while btdu asks for the name of a file cancels the export, and doesn't end btdu.
+- D ends with "ncurses call failed" if a popup is larger than the terminal.
+
 Add to this list before you accept another difference.
 
 ## Steps
@@ -95,8 +116,8 @@ Add to this list before you accept another difference.
 | 2 | Crate, options, packages | `main.d` (options) | done, except the VM test, which needs step 7 |
 | 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | done |
 | 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | done |
-| 5 | Files and text output | `binexp.d`, `impexp.d` | done, except the large export |
-| 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | |
+| 5 | Files and text output | `binexp.d`, `impexp.d` | done |
+| 6 | Interface, on imports | `ui/curses.d`, `ui/browser.d` | done |
 | 7 | Sampling | `proto.d`, `sample.d`, `subproc.d`, `runstate.d`, `mount.d`, `main.d` | |
 | 8 | Deletion | `ui/deletion.d` | |
 | 9 | Switch to Rust | | |
@@ -106,13 +127,11 @@ Add to this list before you accept another difference.
 
 In `port/`, which step 9 deletes. Each script says at the top how to use it.
 
-- **The D program** is the reference, built with `nix build` from commit 195a9c92f1ea. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
+- **The D program** is the reference: commit 195a9c92f1ea with `port/reference.patch`, which has the accepted differences. Make it with `git clone --shared . DIR && cd DIR && git checkout 195a9c92f1ea && git apply …/port/reference.patch && nix build`. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
 - `gen.py` writes a random `.btdu` file, and `btdufile.py` reads and writes the format independently of both programs.
 - `compare.py` runs both programs with 16 headless commands on each file. The order of children, of `seenAs`, and of the paths in a group doesn't count.
-- `screens.py` runs both programs in tmux and compares text, colors and cursor after every key: 7 written sequences, then random keys. With D against D, 2,403 screens in 47 sessions were the same, in 14 seconds.
+- `screens.py` runs both programs in tmux and compares text, colors and cursor after every key: written sequences, then random keys.
 - `coverage.sh` shows which lines of the D code those two reach. The rest is mostly deletion and live sampling: 512 of 697 lines of `browser.d` ran, 391 of 530 of `paths.d`, 188 of 303 of `state.d`, 306 of 316 of `binexp.d`. For the sampling workers, change `sample.d` in the coverage build so that a worker returns normally after some samples, because a signal ends them, and a killed process doesn't write its counts.
-
-Still to do, in step 5: a large export of `/` on aclank, to measure memory and speed.
 
 ### 2. Crate, options, packages
 
@@ -134,9 +153,27 @@ Test with random runs against brute force, as the unit test "Random deletions gi
 
 Read and write `.btdu`, write JSON, `--du`, the text output, and `--compare` without the interface. After this step `btdu --headless --import` is complete. Also let each program read what the other one wrote.
 
+An export of `/` on aclank (1.44 million samples, 13.6 MB), D and Rust, with the same output:
+
+| Output | D | Rust |
+|---|---|---|
+| text | 29.6 s, 129 MiB | 0.27 s, 92 MiB |
+| text, `--expert` | 33.6 s, 160 MiB | 0.45 s, 122 MiB |
+| `--du` | 30.3 s, 129 MiB | 0.37 s, 92 MiB |
+| JSON | 43.1 s, 125 MiB | 1.00 s, 96 MiB |
+| JSON, `--expert` | 52.0 s, 160 MiB | 1.59 s, 119 MiB |
+| `.btdu` | 47.6 s, 168 MiB | 0.75 s, 133 MiB |
+| `--compare --expert` | 96.3 s, 299 MiB | 0.96 s, 231 MiB |
+
+D is slow because it looks at all items of a directory for each file that it adds. The Rust program has a hash index.
+
 ### 6. Interface, on imports
 
 `Wand` on a grid of cells first, then the browser. The screens must match those of the D program, except for the accepted differences. Rules (P and I), marks, sorting, comparing, and every popup work on imports; starting to sample and deleting come in the next steps. Done when the written key sequences and 10,000 random keys match, and all of `browser.d` that doesn't need a live filesystem was reached.
+
+What the comparisons don't reach in `browser.d` is deletion, `R`, and what only live sampling shows; keys during a rebuild, "No item selected" and "Nothing selected to copy" (unit tests in `src/browser/tests.rs`); and copying with `wl-copy`, Ctrl+Z, Ctrl+C, a lost terminal, and standard input or output that isn't the terminal (tried by hand).
+
+For step 7: restore the terminal on SIGTERM and SIGINT, and end with status 1, as D does.
 
 ### 7. Sampling
 
@@ -168,20 +205,32 @@ Keep the name `btdu`, the version, and the GPL 2 (only), because the port is a d
 
 ### 10. Fix the copied bugs
 
-All that the tricky areas note lists and that still exist, one commit each, with a test. Then consider threads instead of worker processes: without a garbage collector, the main reason for processes is gone.
+All that the tricky areas note lists and that still exist, one commit each, with a test. Also these, which the port of the interface found:
+
+- A word that exactly fills a line and is followed by a space is hyphenated.
+- The path in the title of the list is cut by bytes instead of columns.
+- Paths start with `//` if the filesystem is mounted at `/`, also in the `du` export.
+- Newlines in messages show as `?`.
+- `abbreviate` counts characters instead of columns, so with wide characters the last word of a shortened path disappears.
+- Enter in the list of marks goes to the directory of the item, but doesn't select the item.
+- The text output leaves out items that only the baseline has.
+- After an import with marks, the exclusive size of the marked files is 0. More generally, it counts only samples taken since a mark changed, because computing it from all groups was too slow in D. In Rust, compute it from all groups instead, if that is fast enough for each key.
+
+Then consider threads instead of worker processes: without a garbage collector, the main reason for processes is gone.
 
 ## Crates
 
 | Crate | Use |
 |---|---|
 | `clap`, `clap_mangen` | options, man page |
-| `nix` | ioctls (own definitions), `openat2`, mount, `unshare`, signals, `poll` |
-| `ratatui-core`, `ratatui-crossterm` | grid of cells, drawing only what changed, keys. Without ratatui's widgets |
+| `nix` | the terminal, ioctls (own definitions), `openat2`, mount, `unshare`, signals, `poll` |
 | `unicode-width` | columns of a character |
 | `hashbrown` | hash set of group ids (`HashTable`) |
 | `rand_mt` | the same random numbers as D |
 
 Writing JSON takes our own string writer, because names aren't always UTF-8.
+
+The plan was to use `ratatui-core` and `ratatui-crossterm`. `src/terminal.rs` replaces them with fewer lines than it would take to work around these: ratatui finds changed cells by the width of a whole string, which is wrong for some names; and crossterm, when it reads from `/dev/tty`, either ignores a timeout of 0 or misses keys that arrive together.
 
 These and everything they depend on have licenses that fit the GPL 2, and accept Rust 1.88 **(ran)**. Don't ship a crate that is only under Apache 2.0, such as `insta`.
 
