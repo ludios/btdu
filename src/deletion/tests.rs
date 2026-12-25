@@ -158,17 +158,20 @@ fn symbolic_links_are_not_followed() {
 
 #[test]
 fn files_can_change_after_the_user_agreed() {
-    let files = Files::new(&["a", "b", "c", "d/e"]);
+    let files = Files::new(&["a", "b", "c", "d/e", "f/g/h"]);
     assert_eq!(files.plan(vec![target("a", &[]), target("x/y", &[])]).map(drop), Err("/x/y: No such file or directory".to_string()));
 
-    let plan = files.plan(vec![target("a", &[]), target("b", &[]), target("c", &[]), target("d", &[])]).unwrap();
+    let targets = ["a", "f/g/h", "b", "c", "d"].map(|path| target(path, &[]));
+    let plan = files.plan(targets.into()).unwrap();
     fs::remove_file(files.0.join("a")).unwrap();
+    fs::remove_dir_all(files.0.join("f")).unwrap();
     fs::remove_file(files.0.join("c")).unwrap();
     fs::create_dir(files.0.join("c")).unwrap();
     let outcome = wait(plan.start().unwrap(), |_| panic!("there are no subvolumes"));
     let message = "This was a file, and now it is a directory";
     assert_eq!(outcome.error, Some((b"/c".to_vec(), message.to_string())));
     assert_eq!([b"a", b"b", b"c", b"d"].map(|name| outcome.deleted.contains(&[name])), [true, true, false, false]);
+    assert!(outcome.deleted.contains(&[b"f", b"g", b"h"]));
     assert_eq!(Vec::from_iter(files.list()), ["c", "d", "d/e"]);
 }
 

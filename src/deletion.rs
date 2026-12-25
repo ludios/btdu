@@ -165,6 +165,17 @@ struct Deleter {
     path: Vec<u8>,
 }
 
+/// Deletes what isn't a directory, and adds it to `deleted`.
+fn delete_file(parent: &File, name: &CStr, deleted: &mut PathSet) -> Result<(), String> {
+    match unlinkat(parent, name, UnlinkatFlags::NoRemoveDir) {
+        // Something else can delete it in the meantime
+        Ok(()) | Err(Errno::ENOENT) => deleted.insert_all(),
+        Err(Errno::EISDIR)          => return Err("This was a file, and now it is a directory".to_string()),
+        Err(error)                  => return Err(explain(error)),
+    }
+    Ok(())
+}
+
 /// The message if the user stopped the deletion.
 const STOPPED: &str = "Stopped by the user";
 
@@ -194,36 +205,26 @@ impl Deleter {
         exceptions: Option<&PathSet>,
         deleted: &mut PathSet,
     ) -> Result<(), String> {
-        let is_directory = match is_directory(parent, name) {
-            // Something else deleted it in the meantime
-            Err(Errno::ENOENT) => {
-                deleted.insert_all();
-                return Ok(());
-            }
-            result => result.map_err(explain)?,
-        };
-        let mut flag = UnlinkatFlags::NoRemoveDir;
-        if is_directory {
-            let directory = open_directory(parent, name.to_bytes()).map_err(explain)?;
-            // Other filesystems, which only tests use, can have any file with that number
-            let is_subvolume = fstat(&directory).map_err(explain)?.st_ino == ROOT_DIRECTORY
-                && is_btrfs(&directory).map_err(explain)?;
-            if is_subvolume && exceptions.is_none() {
-                self.ask()?;
-                delete_subvolume(parent, name).map_err(|error| match error {
-                    Errno::ENOTEMPTY => "It contains other subvolumes, which must be deleted first".to_string(),
-                    error            => explain(error),
-                })?;
-                deleted.insert_all();
-                return Ok(());
-            }
+        if !matches!(is_directory(parent, name), Ok(true)) {
+            return delete_file(parent, name, deleted);
+        }
+        let directory = open_directory(parent, name.to_bytes()).map_err(explain)?;
+        // Other filesystems, which only tests use, can have any file with that number
+        let is_subvolume = fstat(&directory).map_err(explain)?.st_ino == ROOT_DIRECTORY
+            && is_btrfs(&directory).map_err(explain)?;
+        if is_subvolume && exceptions.is_none() {
+            self.ask()?;
+            delete_subvolume(parent, name).map_err(|error| match error {
+                Errno::ENOTEMPTY => "It contains other subvolumes, which must be deleted first".to_string(),
+                error            => explain(error),
+            })?;
+        } else {
             self.delete_contents(&directory, exceptions, deleted)?;
             if exceptions.is_some() {
                 return Ok(());
             }
-            flag = UnlinkatFlags::RemoveDir;
+            unlinkat(parent, name, UnlinkatFlags::RemoveDir).map_err(explain)?;
         }
-        unlinkat(parent, name, flag).map_err(explain)?;
         deleted.insert_all();
         Ok(())
     }
@@ -261,16 +262,6 @@ impl Deleter {
         if self.shared.is_stopping.load(Ordering::Relaxed) {
             return Err(STOPPED.to_string());
         }
-        let (parent, name) = open_parent(root, &target.path).map_err(explain)?;
-        // The user didn't agree to lose more than a file
-        if !target.is_directory && is_directory(&parent, &name) == Ok(true) {
-            return Err("This was a file, and now it is a directory".to_string());
-        }
-        let mut exceptions = PathSet::default();
-        for path in &target.exceptions {
-            exceptions.insert(path[target.path.len()..].iter().map(Vec::as_slice));
-        }
-        let exceptions = (!target.exceptions.is_empty()).then_some(&exceptions);
         let mut part = deleted;
         for name in &target.path {
             if part.is_all() {
@@ -279,7 +270,23 @@ impl Deleter {
             }
             part = part.part_mut(name);
         }
-        self.delete(&parent, &name, exceptions, part)
+        let (parent, name) = match open_parent(root, &target.path) {
+            // Something else deleted the directory around it in the meantime
+            Err(Errno::ENOENT) => {
+                part.insert_all();
+                return Ok(());
+            }
+            result => result.map_err(explain)?,
+        };
+        if !target.is_directory {
+            // The user didn't agree to lose more than a file
+            return delete_file(&parent, &name, part);
+        }
+        let mut exceptions = PathSet::default();
+        for path in &target.exceptions {
+            exceptions.insert(path[target.path.len()..].iter().map(Vec::as_slice));
+        }
+        self.delete(&parent, &name, (!target.exceptions.is_empty()).then_some(&exceptions), part)
     }
 }
 
