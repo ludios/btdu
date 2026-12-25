@@ -67,7 +67,17 @@ Memory: 8 bytes for each path of a group plus 8 for each group; with `--expert`,
 
 ## Comparing with the baseline
 
-The user chose separate arenas for the baseline over one tree with numbers for both datasets, and over arenas shared by both as in D.
+The user chose separate arenas for the baseline over one tree with numbers for both datasets, and over arenas shared by both as in D. The user also chose to show items that only the baseline has without adding anything to the main tree:
 
-- One module knows both datasets. It finds the baseline's node for a node of the main tree by following the names from the root, as `findInCompareTree` does. Don't remember that a node wasn't found: a rebuild can add nodes to the baseline, and D then keeps showing "(new)".
-- **Not decided: what represents an item that only the baseline has.** D adds an empty node to the main tree when the UI or the text export lists the directory.
+	enum Item {
+	    Current(Id<Main, Node<Main>>),
+	    Both(Id<Main, Node<Main>>, Id<Baseline, Node<Baseline>>),
+	    BaselineOnly(Id<Baseline, Node<Baseline>>),
+	}
+
+	/// The items in `dir`: the children that it has in either tree, joined by name.
+	fn list(&self, dir: Item) -> Vec<Item>;
+
+- D instead adds an empty node to the main tree for each such item when it lists the directory. Those nodes end up in `--du` output (ran) and JSON exports, and in `.btdu` exports if they are marked. They also give a file children if it was a directory before, which stops debug builds (reviewers ran both).
+- The interface's position, its selection and the text output use `Item`. Marking or deleting a `BaselineOnly` item shows a message, because it isn't in the current data. Its info panel says "(deleted)", where D says "~0".
+- The join replaces `findInCompareTree`, which follows the names from the root for each item. To find the baseline's node for a single node, for example a marked one, still do that. Don't remember that a node wasn't found: a rebuild can add nodes to the baseline, and D then keeps showing "(new)".
