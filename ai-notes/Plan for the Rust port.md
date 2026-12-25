@@ -15,6 +15,7 @@ On 2026-12-25:
 - **The Rust program doesn't import JSON.** It still exports JSON, and imports `.btdu`. So `aggregateOnly` and everything that depends on it goes, and `--compare` takes only `.btdu` files too.
 - **`root@aclank` is available for testing.** See the rules below.
 - **The D code can be deleted**, during the port or at the end. Step 9 does it, because until then it is easier to read the D code beside the Rust. The fork then stops following upstream.
+- The build options in `Cargo.toml` (edition, lints and profiles) are those of `~/code/system/exastash`.
 - All other features stay, because the user didn't name any other to drop.
 
 ## Testing on aclank
@@ -79,7 +80,7 @@ Add to this list before you accept another difference.
 
 | # | Step | D code | Status |
 |---|---|---|---|
-| 1 | Tools for comparing | | |
+| 1 | Tools for comparing | | done |
 | 2 | Crate, options, packages | `main.d` (options) | |
 | 3 | Pure functions | `common.d`, `ui/pathabbrev.d`, parts of `paths.d`, `sample.d`, `runstate.d` | |
 | 4 | Tree and groups | `alloc.d`, `paths.d`, `state.d` | |
@@ -92,15 +93,15 @@ Add to this list before you accept another difference.
 
 ### 1. Tools for comparing
 
-In `port/`, which step 9 deletes:
+In `port/`, which step 9 deletes. Each script says at the top how to use it.
 
-- **The D program**, built with `nix build` from commit 195a9c92f1ea. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
-- **Test data**, all synthetic: a Python script that writes random `.btdu` files (versions 1 and 2); and exports of sampling small filesystems, made in image files on aclank. For the `.btdu` format, follow `visitSharingGroup` in `binexp.d`, because the overview above it leaves out some fields. Include reflinks, snapshots, several profiles, `--physical`, `--expert`, `<ERROR>` nodes, names over 23 bytes, names that aren't UTF-8, wide characters, and deep directories.
-- **`compare`**: runs both programs with each headless command on each file, brings the exports into a normal form (the tricky areas note says how), and compares files, stdout, stderr and exit status. It prints how many comparisons it made. The D program's headless output was the same in each of 3 runs **(ran)**.
-- **`screens`**: runs both programs in tmux, sends the same keys, and compares `tmux capture-pane -e -p` after every key, so text and colors must match. Also compare the cursor, which only `tmux display -p '#{cursor_x},#{cursor_y} #{cursor_flag}'` shows. With D against D, 30 keys gave the same screens in 3 runs **(ran)**. It plays written key sequences, and random ones from a seed, at 3 terminal sizes. Run sessions in parallel. A key may not have been handled yet when the screen looks stable, so repeat a session with longer waits before you believe a difference.
-- **Coverage of the D code**: `dub build --build=cov` writes a `.lst` file per module with a count for each line **(ran)**. Give each run a directory of its own and add up the counts afterwards, because the runtime's `merge` option crashes at exit. Run btdu to its normal end; a killed process doesn't write anything. A signal ends the sampling workers too, so for the VM, change `sample.d` in the coverage build so that a worker returns normally after some samples, and check that its report has lines that ran.
+- **The D program** is the reference, built with `nix build` from commit 195a9c92f1ea. If a later commit changes the D code, update the commit here and port the change. Compare with this release build, because a build with `dub` prints stack traces with addresses on errors.
+- `gen.py` writes a random `.btdu` file, and `btdufile.py` reads and writes the format independently of both programs.
+- `compare.py` runs both programs with 16 headless commands on each file. The order of children, of `seenAs`, and of the paths in a group doesn't count.
+- `screens.py` runs both programs in tmux and compares text, colors and cursor after every key: 7 written sequences, then random keys. With D against D, 2,403 screens in 47 sessions were the same, in 14 seconds.
+- `coverage.sh` shows which lines of the D code those two reach. The rest is mostly deletion and live sampling: 512 of 697 lines of `browser.d` ran, 391 of 530 of `paths.d`, 188 of 303 of `state.d`, 306 of 316 of `binexp.d`. For the sampling workers, change `sample.d` in the coverage build so that a worker returns normally after some samples, because a signal ends them, and a killed process doesn't write its counts.
 
-Done when D compared with D has no differences, and the coverage report exists.
+Still to do, in step 5: a large export of `/` on aclank, to measure memory and speed.
 
 ### 2. Crate, options, packages
 
