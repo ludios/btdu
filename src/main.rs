@@ -58,6 +58,15 @@ fn import<D>(path: &Path, expert: bool) -> Result<Dataset<D>, String> {
         .map_err(|error| format!("Can't import '{}': {error}", path.display()))
 }
 
+/// Gives standard output to `write`. If nobody reads the output to the end, as with `| head`, that
+/// isn't an error.
+fn print(write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> Result<(), String> {
+    match write(&mut io::stdout().lock()) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result.map_err(|error| format!("Can't write to standard output: {error}")),
+    }
+}
+
 /// Writes results to a file, or to standard output if `path` is None.
 ///
 /// `seen_as` is whether a JSON export says where else the data of each file is. The other formats
@@ -80,11 +89,7 @@ fn export(data: &Datasets, format: ExportFormat, seen_as: bool, path: Option<&Pa
             .and_then(|mut file| write(&mut file))
             .map_err(|error| format!("Can't write '{}': {error}", path.display()));
     }
-    match write(&mut io::stdout().lock()) {
-        // For example, `head` has read enough
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        result => result.map_err(|error| format!("Can't write to standard output: {error}")),
-    }
+    print(write)
 }
 
 /// Warns if comparing with the baseline makes little sense.
@@ -142,7 +147,7 @@ fn sample(data: &mut Datasets, sampler: &mut Sampler, signals: &Signals, rules: 
 /// Does what the options ask for. Returns an error message for the user if that fails.
 fn run(options: Options) -> Result<(), String> {
     if options.man {
-        return options::write_man_page(&mut io::stdout()).map_err(|error| error.to_string());
+        return print(|mut out| options::write_man_page(&mut out));
     }
     if options.subprocess {
         return worker::run(Path::new(&options.path), options.physical, options.seed).map_err(|error| error.to_string());
