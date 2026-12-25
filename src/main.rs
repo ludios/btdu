@@ -15,6 +15,7 @@ mod encoding;
 mod estimate;
 mod interface;
 mod json;
+mod mount;
 mod names;
 mod options;
 mod paths;

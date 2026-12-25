@@ -1,0 +1,378 @@
+//! Checks that btdu can sample the filesystem at a path, and explains what to do otherwise.
+
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::FileTypeExt;
+use std::path::{Path, PathBuf};
+
+use nix::errno::Errno;
+use nix::mount::{MsFlags, mount};
+use nix::sched::{CloneFlags, unshare};
+
+use crate::btrfs::{self, TOP_LEVEL};
+use crate::json::print_uuid;
+
+/// A line of `/proc/self/mounts`.
+#[derive(Clone, Debug, PartialEq)]
+struct Mount {
+    /// The device, or for some filesystems, something else.
+    source: OsString,
+    path: PathBuf,
+    /// Separated by commas.
+    options: String,
+}
+
+impl Mount {
+    fn parse(line: &[u8]) -> Option<Mount> {
+        let mut fields = line.split(|&byte| byte == b' ').map(unescape);
+        let source = OsString::from_vec(fields.next()?);
+        let path = PathBuf::from(OsString::from_vec(fields.next()?));
+        let _type = fields.next()?;
+        Some(Mount { source, path, options: String::from_utf8_lossy(&fields.next()?).into_owned() })
+    }
+
+    /// The value of an option such as `subvol=/`.
+    fn option(&self, name: &str) -> Option<&str> {
+        self.options.split(',').find_map(|option| option.strip_prefix(name)?.strip_prefix('='))
+    }
+}
+
+/// Undoes what the kernel does with spaces and backslashes, which it writes as `\040` and `\134`.
+fn unescape(field: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = field;
+    while let Some((&byte, after)) = rest.split_first() {
+        out.push(byte);
+        rest = after;
+        if let (b'\\', &[a @ b'0'..=b'3', b @ b'0'..=b'7', c @ b'0'..=b'7', ref after @ ..]) = (byte, after) {
+            *out.last_mut().expect("it was just added") = (a - b'0') << 6 | (b - b'0') << 3 | (c - b'0');
+            rest = after;
+        }
+    }
+    out
+}
+
+/// Lists what is mounted. Without `/proc`, the list is empty, and the explanations say less.
+fn mounts() -> Vec<Mount> {
+    let content = fs::read("/proc/self/mounts").unwrap_or_default();
+    content.split(|&byte| byte == b'\n').filter_map(Mount::parse).collect()
+}
+
+/// Finds the mount that `path` is in.
+fn find_mount<'a>(mounts: &'a [Mount], path: &Path) -> Option<&'a Mount> {
+    let path = path.canonicalize().ok()?;
+    // Of several mounts at the same place, the last one hides the others
+    mounts.iter().filter(|mount| path.starts_with(&mount.path)).max_by_key(|mount| mount.path.as_os_str().len())
+}
+
+/// Writes a command so that a shell understands it.
+fn print_command(arguments: &[&OsStr]) -> String {
+    let print = |argument: &&OsStr| {
+        let text = argument.to_string_lossy();
+        if text.chars().all(|c| c.is_ascii_alphanumeric() || "-_/.=:@%".contains(c)) {
+            text.into_owned()
+        } else {
+            format!("'{}'", text.replace('\'', r"'\''"))
+        }
+    };
+    arguments.iter().map(print).collect::<Vec<_>>().join(" ")
+}
+
+/// Prints a command that starts btdu again with other arguments.
+fn print_btdu(arguments: &[&OsStr]) -> String {
+    let program = env::args_os().next().unwrap_or("btdu".into());
+    print_command(&[&[program.as_os_str()], arguments].concat())
+}
+
+/// Proposes a directory to mount the top-level subvolume at.
+fn propose_directory(mounts: &[Mount]) -> PathBuf {
+    let is_free = |path: &Path| path.exists() && !mounts.iter().any(|mount| mount.path == path);
+    let parent = if !is_free(Path::new("/mnt")) && Path::new("/media").exists() { "/media" } else { "/mnt" };
+    Path::new(parent).join("btrfs-root")
+}
+
+/// What is at a path.
+enum Target {
+    /// A device, which btdu could mount.
+    Device,
+    /// The top-level subvolume of a filesystem.
+    TopLevel,
+    /// Another subvolume.
+    Subvolume,
+}
+
+/// Finds out what is at a path. Fails with a message for the user if that isn't on btrfs, or not
+/// the root of a subvolume.
+fn examine(path: &Path, mounts: &[Mount]) -> Result<Target, String> {
+    let metadata = path.metadata().map_err(|error| format!("Can't open '{}': {error}", path.display()))?;
+    if metadata.file_type().is_block_device() {
+        return Ok(Target::Device);
+    }
+    let file = File::open(path).map_err(|error| format!("Can't open '{}': {error}", path.display()))?;
+    if !btrfs::is_btrfs(&file).map_err(|error| format!("Can't examine '{}': {error}", path.display()))? {
+        return Err(format!("{} is not a btrfs filesystem", path.display()));
+    }
+    match btrfs::subvolume_id(&file).map_err(|error| format!("Can't examine '{}': {error}", path.display()))? {
+        Some(TOP_LEVEL) => Ok(Target::TopLevel),
+        Some(_)         => Ok(Target::Subvolume),
+        None => {
+            let root = find_mount(mounts, path).map_or(Path::new("/"), |mount| &mount.path);
+            Err(format!(
+                "{} is not the root of a btrfs subvolume - please specify the path to the subvolume root\nE.g.: {}",
+                path.display(),
+                print_btdu(&[root.as_os_str()]),
+            ))
+        }
+    }
+}
+
+/// Says how to sample the filesystem on a device.
+fn explain_device(device: &Path, mounts: &[Mount]) -> String {
+    let directory = propose_directory(mounts);
+    let directory = directory.as_os_str();
+    format!(
+        "'{}' is a block device, not a mounted filesystem.\n\n\
+         To analyze this device, either:\n\n  \
+         1. Mount it first and run btdu on the mount point:\n\n     \
+         sudo {}\n     sudo {}\n     sudo {}\n\n  \
+         2. Or use --auto-mount to let btdu mount it temporarily\n     \
+         (some features will be disabled):\n\n     \
+         sudo {}\n",
+        device.display(),
+        print_command(&["mkdir".as_ref(), "-p".as_ref(), directory]),
+        print_command(&["mount".as_ref(), "-o".as_ref(), "subvol=/".as_ref(), device.as_os_str(), directory]),
+        print_btdu(&[directory]),
+        print_btdu(&["--auto-mount".as_ref(), device.as_os_str()]),
+    )
+}
+
+/// Whether something is mounted at `path` when the system starts.
+fn is_in_fstab(path: &Path) -> bool {
+    let content = fs::read("/etc/fstab").unwrap_or_default();
+    content.split(|&byte| byte == b'\n').any(|line| {
+        let mut fields = line.split(u8::is_ascii_whitespace).filter(|field| !field.is_empty());
+        let first = fields.next().unwrap_or_default();
+        !first.starts_with(b"#") && fields.next() == Some(path.as_os_str().as_bytes())
+    })
+}
+
+/// Says why btdu needs the top-level subvolume, and how to get it. `path` is another subvolume.
+fn explain_subvolume(path: &Path, mounts: &[Mount]) -> String {
+    let shown_path = path.display();
+    let mount = find_mount(mounts, path);
+    let subvolume = mount.and_then(|mount| mount.option("subvol")).unwrap_or_default();
+    let is_top_level_mounted =
+        matches!(subvolume, "" | "/") || mount.and_then(|mount| mount.option("subvolid")) == Some("5");
+    if is_top_level_mounted {
+        let top_level = mount.map_or(Path::new(""), |mount| &mount.path);
+        return format!(
+            "The specified path is not the top-level subvolume of its btrfs filesystem.\n\n\
+             > WHAT WENT WRONG:\n\n  \
+             The path you specified (\"{shown_path}\") is located inside a nested\n  \
+             subvolume, not the top-level subvolume.\n\n  \
+             btdu must be given the mount point of the top-level subvolume itself,\n  \
+             not a path within it.\n\n\
+             > WHY THIS MATTERS:\n\n  \
+             btdu analyzes the entire filesystem and needs the top-level subvolume\n  \
+             to reach all subvolumes and snapshots.\n\n\
+             > WHAT TO DO:\n\n  \
+             The top-level subvolume of this filesystem is already mounted at\n  \
+             \"{}\". Run btdu there instead:\n\n     \
+             sudo {}",
+            top_level.display(),
+            print_btdu(&[top_level.as_os_str()]),
+        );
+    }
+
+    let mut text = "The specified path is not mounted from the btrfs top-level subvolume.\n\n\
+                    > WHAT WENT WRONG:\n\n"
+        .to_string();
+    if path == Path::new("/") {
+        text += "  Your root filesystem \"/\" is a btrfs subvolume, but not the top-level one.\n";
+    } else {
+        text += &format!("  The path you specified (\"{shown_path}\") is a btrfs subvolume, but not the top-level one.\n");
+    }
+    text += &format!(
+        "  It is mounted from the \"{subvolume}\" subvolume (subvol={subvolume}), but\n  \
+         btdu requires the top-level subvolume (subvol=/).\n\n\
+         > WHY THIS MATTERS:\n\n  \
+         btdu needs access to the top-level subvolume to analyze all subvolumes\n  \
+         and snapshots. Your current path only shows part of the filesystem.\n\n\
+         > HOW THIS HAPPENED:\n\n",
+    );
+    let has_at_layout = subvolume.contains('@');
+    text += if has_at_layout {
+        "  Your system uses the common \"@\" subvolume layout (Ubuntu, Fedora, etc.).\n  \
+         This layout was probably created automatically during installation.\n"
+    } else {
+        "  Your system was configured to mount a subvolume rather than the\n  \
+         top-level filesystem. This is common for systems using btrfs snapshots.\n"
+    };
+    if is_in_fstab(path) {
+        text += "  This configuration is set in /etc/fstab.\n";
+    }
+
+    let directory = propose_directory(mounts);
+    let directory = directory.as_os_str();
+    let device = mount.map_or(OsStr::new("<your-btrfs-device>"), |mount| &mount.source);
+    text += &format!(
+        "\n> WHAT TO DO:\n\n  \
+         Mount the top-level subvolume and run btdu there:\n\n  \
+         1. Create a mount point:\n     sudo {}\n\n  \
+         2. Mount the top-level subvolume:\n     sudo {}\n\n  \
+         3. Run btdu:\n     sudo {}\n\n  \
+         This is safe: mounting the same filesystem at a second location is a normal\n  \
+         operation and won't affect your existing mounts or data.\n\n",
+        print_command(&["mkdir".as_ref(), "-p".as_ref(), directory]),
+        print_command(&["mount".as_ref(), "-o".as_ref(), "subvol=/".as_ref(), device, directory]),
+        print_btdu(&[directory]),
+    );
+    text += if has_at_layout {
+        "  From there, you'll see all subvolumes such as @, @home, snapshots, etc.\n\n"
+    } else {
+        "  From there, you'll see all subvolumes and snapshots on this filesystem.\n\n"
+    };
+    text += &format!(
+        "  Alternatively, use --auto-mount to let btdu handle this automatically\n  \
+         (some features will be disabled):\n\n     sudo {}",
+        print_btdu(&["--auto-mount".as_ref(), path.as_os_str()]),
+    );
+    text
+}
+
+/// Mounts the top-level subvolume of the filesystem on `device` where only this process, and those
+/// that it starts from now on, can see it. Returns where. Call this before starting threads.
+fn mount_top_level(device: &OsStr) -> Result<PathBuf, String> {
+    unshare(CloneFlags::CLONE_NEWNS).map_err(|error| match error {
+        Errno::EPERM => "Cannot create mount namespace: permission denied.\nTry running with sudo.".to_string(),
+        error        => format!("Can't create a mount namespace: {error}"),
+    })?;
+    // Otherwise the others would see it too
+    let none = None::<&str>;
+    mount(none, "/", none, MsFlags::MS_REC | MsFlags::MS_PRIVATE, none)
+        .map_err(|error| format!("Can't separate the mounts from those of other processes: {error}"))?;
+
+    // Other btdu processes can mount something else at the same place
+    let directory = env::temp_dir().join("btdu-auto-mount");
+    fs::create_dir_all(&directory).map_err(|error| format!("Can't create '{}': {error}", directory.display()))?;
+    mount(Some(device), &directory, Some("btrfs"), MsFlags::empty(), Some("subvol=/")).map_err(|error| {
+        // It is only removed if nobody else uses it
+        let _ = fs::remove_dir(&directory);
+        let device = device.display();
+        match error {
+            Errno::EPERM  => format!("Cannot mount {device}: permission denied."),
+            Errno::EINVAL => format!("{device} does not appear to be a valid btrfs filesystem."),
+            error         => format!("Can't mount {device} at '{}': {error}", directory.display()),
+        }
+    })?;
+    Ok(directory)
+}
+
+/// Finds the top-level subvolume to sample.
+///
+/// `path` is what the user wrote: a mounted filesystem or a device. If the top-level subvolume
+/// isn't there, this mounts it if `auto_mount`, and otherwise fails with an explanation. Returns
+/// its path, and whether it was mounted here.
+pub fn find_top_level(path: &Path, auto_mount: bool) -> Result<(PathBuf, bool), String> {
+    let mounts = mounts();
+    let (device, explain): (_, fn(&Path, &[Mount]) -> String) = match examine(path, &mounts)? {
+        Target::TopLevel  => return Ok((path.to_path_buf(), false)),
+        Target::Device    => (path.as_os_str(), explain_device),
+        Target::Subvolume => (find_mount(&mounts, path).map_or(OsStr::new(""), |mount| &mount.source), explain_subvolume),
+    };
+    if !auto_mount {
+        return Err(explain(path, &mounts));
+    }
+    Ok((mount_top_level(device)?, true))
+}
+
+/// Checks that the top-level subvolume of a filesystem is at `path`. `expected_id` is the UUID of
+/// the filesystem, or all zero if that isn't known.
+///
+/// Call this before using the filesystem that an import is about, because another one could be
+/// mounted there now, or none.
+pub fn check_live_target(path: &Path, expected_id: [u8; 16]) -> Result<(), String> {
+    match examine(path, &mounts())? {
+        Target::TopLevel  => {}
+        Target::Device    => return Err(format!("{} is a block device, not a mounted filesystem", path.display())),
+        Target::Subvolume => {
+            return Err(format!("{} is not the top-level subvolume of its btrfs filesystem", path.display()));
+        }
+    }
+    let id = File::open(path)
+        .map_err(|error| error.to_string())
+        .and_then(|fs| btrfs::filesystem_id(&fs).map_err(|error| error.to_string()))
+        .map_err(|error| format!("Can't examine '{}': {error}", path.display()))?;
+    if expected_id != [0; 16] && id != expected_id {
+        return Err(format!(
+            "{} is a different filesystem (UUID {}) than the imported data (UUID {})",
+            path.display(),
+            print_uuid(id),
+            print_uuid(expected_id),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(lines: &[&str]) -> Vec<Mount> {
+        lines.iter().filter_map(|line| Mount::parse(line.as_bytes())).collect()
+    }
+
+    #[test]
+    fn mounts_have_escaped_paths() {
+        let mounts = parse(&[
+            r"/dev/sda1 /mnt/a\040b\134 btrfs rw,subvolid=256,subvol=/@home 0 0",
+            r"C:\x /mnt/c 9p rw,aname=drvfs;path=C:\;uid=1000 0 0",
+            "",
+            "one two",
+        ]);
+        assert_eq!(mounts.len(), 2);
+        assert_eq!((mounts[0].source.to_str(), mounts[0].path.to_str()), (Some("/dev/sda1"), Some(r"/mnt/a b\")));
+        assert_eq!([mounts[0].option("subvol"), mounts[0].option("subvolid"), mounts[0].option("rw")], [Some("/@home"), Some("256"), None]);
+        assert_eq!((mounts[1].source.to_str(), &mounts[1].options[..]), (Some(r"C:\x"), r"rw,aname=drvfs;path=C:\;uid=1000"));
+        assert_eq!(unescape(br"\040\377\400\04"), b" \xff\\400\\04");
+    }
+
+    #[test]
+    fn the_closest_mount_counts_and_the_last_one_there() {
+        let mounts = parse(&["a / x o", "b /proc x o", "c /proc x o", "d /pro x o", "e /sys x o"]);
+        let find = |path: &str| find_mount(&mounts, Path::new(path)).map(|mount| mount.source.to_str().unwrap());
+        assert_eq!(find("/proc/self/../version"), Some("c"));
+        assert_eq!(find("/dev"), Some("a"));
+        assert_eq!(find("/nonexistent/btdu-test"), None);
+        assert_eq!(find_mount(&[], Path::new("/")), None);
+    }
+
+    #[test]
+    fn a_shell_understands_the_printed_commands() {
+        let print = |arguments: &[&str]| print_command(&arguments.iter().map(OsStr::new).collect::<Vec<_>>());
+        assert_eq!(print(&["mount", "-o", "subvol=/", "/dev/a:b@c%d"]), "mount -o subvol=/ /dev/a:b@c%d");
+        assert_eq!(print(&["btdu", "it's a $file"]), r"btdu 'it'\''s a $file'");
+    }
+
+    #[test]
+    fn the_explanation_depends_on_the_mount() {
+        let explain = |options: &str| explain_subvolume(Path::new("/"), &parse(&[&format!("/dev/x / btrfs {options} 0 0")]));
+        let nested = explain("rw,subvolid=5,subvol=/");
+        assert!(nested.contains("is located inside a nested") && nested.contains("already mounted at\n  \"/\""), "{nested}");
+        let at = explain("rw,subvolid=256,subvol=/@");
+        assert!(at.contains("the common \"@\" subvolume layout") && at.contains("such as @, @home"), "{at}");
+        assert!(at.contains("from the \"/@\" subvolume (subvol=/@)") && at.contains("-o subvol=/ /dev/x "), "{at}");
+        let other = explain("rw,subvolid=256,subvol=/root");
+        assert!(other.contains("configured to mount a subvolume") && !other.contains('@'), "{other}");
+        assert!(!explain_subvolume(Path::new("/"), &[]).contains("<your-btrfs-device>"));
+    }
+
+    #[test]
+    fn a_path_without_a_filesystem_is_not_a_live_target() {
+        let error = |path| check_live_target(Path::new(path), [0; 16]).unwrap_err();
+        assert!(error("/nonexistent/btdu-test").starts_with("Can't open '/nonexistent/btdu-test': "));
+        assert_eq!(error("/proc"), "/proc is not a btrfs filesystem");
+    }
+}
