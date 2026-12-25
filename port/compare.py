@@ -19,8 +19,6 @@ import tempfile
 from btdufile import MAGIC, normal_form, read
 
 HERE = pathlib.Path(__file__).parent
-# The D program prints this whenever the baseline has samples of physical space, even if both files have
-WARNING = b"Warning: Physical mode mismatch between files"
 
 # IN: the file; BASE: another file for --compare; OUT: where to export to, compared by its extension
 COMMANDS = [
@@ -60,7 +58,6 @@ def normal_tree(data):
     draws it wrong with --compare, where it counts rows that it doesn't print."""
     header, rows = [], []
     for line in data.decode("utf-8", "surrogateescape").removesuffix("\n").split("\n"):
-        line = re.sub(r"^ +[+-][0-9.]+   B ", " +0.0   B ", line)  # rounding, if the filesystem is huge
         width = re.match(r"( ?~? *[+-]?[0-9.]+ [ A-Z]{0,2}B   )*", line).end()
         found = re.compile("((?:│   |    )*)([├└])── ").match(line, width)
         if found:
@@ -111,7 +108,7 @@ def run(program, command, files, directory):
     p = subprocess.run([program, "--headless", "--import", *args], capture_output=True, env=env, timeout=60)
     result = {
         "status": [p.returncode],
-        "stderr": [line for line in p.stderr.replace(str(directory).encode(), b"DIR").split(b"\n") if line != WARNING],
+        "stderr": p.stderr.replace(str(directory).encode(), b"DIR").split(b"\n"),
         "stdout": normal_json(p.stdout) if "--export-format=json" in command and p.returncode == 0
                   else p.stdout.split(b"\n") if "--du" in command else normal_tree(p.stdout),
     }
@@ -136,22 +133,8 @@ def difference(a, b):
     return None
 
 
-def job(programs, files, command):
-    """Compares one command. Both programs must succeed.
-
-    Args:
-        programs: the paths of the two programs.
-        files: what stands for IN and BASE in `command`, and the block size for du.
-        command: an item of COMMANDS.
-    Returns: a description of the first difference, or None.
-    """
-    try:
-        return compare_command(programs, files, command)
-    except (ValueError, subprocess.TimeoutExpired) as e:
-        return f"{type(e).__name__}: {e}"
-
-
 def compare_command(programs, files, command):
+    """See job()."""
     with tempfile.TemporaryDirectory(prefix="btdu-compare.") as d:
         results = []
         for i, program in enumerate(programs):
@@ -169,9 +152,26 @@ def compare_command(programs, files, command):
                 directory = pathlib.Path(d, f"crossed{i}")
                 directory.mkdir()
                 crossed.append(run(program, ["--export=OUT.json", "--expert", "IN"], files | {"IN": str(other)}, directory))
+                if crossed[i]["status"] != [0]:
+                    return f"{program} can't read the other's export: {crossed[i]}"
             found = difference(*crossed)
             found = found and "after reading the other's export: " + found
         return found
+
+
+def job(programs, files, command):
+    """Compares one command. Both programs must succeed.
+
+    Args:
+        programs: the paths of the two programs.
+        files: what stands for IN and BASE in `command`, and the block size for du.
+        command: an item of COMMANDS.
+    Returns: a description of the first difference, or None.
+    """
+    try:
+        return compare_command(programs, files, command)
+    except Exception as e:  # such as a ValueError because a program wrote a file that can't be read
+        return f"{type(e).__name__}: {e}"
 
 
 def main(reference, new, first=1, count=60, *extra):
@@ -189,6 +189,8 @@ def main(reference, new, first=1, count=60, *extra):
                 options.append(f"size={[2**61 - 7, 1, 4096, 10**15][seed % 4]}")
             paths = {"IN": f"{d}/{seed}.btdu", "BASE": f"{d}/{seed}-base.btdu"}
             subprocess.run([sys.executable, HERE / "gen.py", str(seed), paths["IN"], *options], check=True)
+            if seed % 9 == 2:
+                options.append("physical=1")  # only one of the two files, for the warning about that
             subprocess.run([sys.executable, HERE / "gen.py", str(seed + 10**6), paths["BASE"], *options,
                             f"baseline_of={seed}"], check=True)
             return paths | {"block_size": [1024, 1, 512, 4096][seed % 4], "name": f"seed {seed} ({' '.join(options)})"}
