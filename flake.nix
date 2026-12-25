@@ -171,9 +171,9 @@
                 set -euo pipefail
 
                 date_str=$(${pkgs.coreutils}/bin/date -u +%Y-%m-%d_%H-%M-%S)
-                output_file="${cfg.outputDir}/${name}-$date_str.btdu"
+                output_file=${escapeShellArg "${cfg.outputDir}/${name}"}-$date_str.btdu
 
-                ${pkgs.coreutils}/bin/mkdir -p "${cfg.outputDir}"
+                ${pkgs.coreutils}/bin/mkdir -p ${escapeShellArg cfg.outputDir}
 
                 exec ${cfg.package}/bin/btdu \
                   --headless \
@@ -232,7 +232,7 @@
                   };
 
                   maxSamples = mkOption {
-                    type = types.int;
+                    type = types.ints.positive;
                     default = 100000;
                     description = ''
                       Maximum number of samples to collect.
@@ -269,9 +269,11 @@
           };
 
           config = mkIf (cfg.enable && cfg.filesystems != {}) {
-            systemd.tmpfiles.rules = [
-              "d ${cfg.outputDir} 0750 root root -"
-            ];
+            systemd.tmpfiles.settings.btdu.${cfg.outputDir}.d = {
+              mode = "0750";
+              user = "root";
+              group = "root";
+            };
 
             # Describes the configured scans, so that tools can locate the
             # exports and sample live filesystems comparably to them.
