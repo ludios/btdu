@@ -435,6 +435,7 @@ impl Dialog<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::channel;
     use std::time::Duration;
 
     use nix::pty::openpty;
@@ -468,20 +469,31 @@ mod tests {
     fn a_line_is_complete_when_enter_is_pressed() {
         let read_line = |before: &[u8], after: &[u8]| {
             let terminal = openpty(None, None).unwrap();
-            let mut keys = File::from(terminal.master);
+            let keys = File::from(terminal.master);
             let input = File::from(terminal.slave);
             let output = input.try_clone().unwrap();
             let signals = Signals::catch().unwrap();
             let settings = tcgetattr(&input).unwrap();
             let mut terminal = Terminal { input, output, signals: &signals, settings, shown: None, unread: Vec::new() };
             terminal.enter().unwrap();
-            keys.write_all(before).unwrap();
+            if !before.is_empty() {
+                (&keys).write_all(before).unwrap();
+                // The kernel passes it on a little later
+                poll(&mut [PollFd::new(terminal.input(), PollFlags::POLLIN)], PollTimeout::NONE).unwrap();
+            }
             thread::scope(|scope| {
-                scope.spawn(|| {
+                let (question, is_asked) = channel();
+                let mut keys = &keys;
+                scope.spawn(move || {
+                    is_asked.recv().unwrap();
                     thread::sleep(Duration::from_millis(50));
                     keys.write_all(after).unwrap();
                 });
-                let line = terminal.suspend(|ask| ask.read_line()).unwrap().unwrap();
+                let ask = |ask: &mut Dialog| {
+                    question.send(()).unwrap();
+                    ask.read_line()
+                };
+                let line = terminal.suspend(ask).unwrap().unwrap();
                 line.map(|line| String::from_utf8(line).unwrap())
             })
         };
